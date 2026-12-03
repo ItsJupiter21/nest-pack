@@ -39,7 +39,7 @@ const NEST_INT = { (unitless) : [-1e9, 0, 1e9] } as IntegerBoundSpec;
 const NEST_TOLERANCE = 2;                 // micrometres
 const NEST_SAME_THICKNESS = 10;           // micrometres
 const NEST_SAG = 60;                      // micrometres a curve may bulge past its straight pieces
-const NEST_REFILL = 3000;                 // how many positions to try in the space that opened up, about
+const NEST_REFILL = 1200;                 // how many positions to try in the space that opened up, about
 const NEST_VARIABLE = "nestNextY";        // where the next Nest feature's sheets start
 const NEST_ATTRIBUTE = "nestPlaced";
 const NEST_SHEET_ATTRIBUTE = "nestSheet";
@@ -977,6 +977,31 @@ function nestSettings(definition is map) returns map
         };
 }
 
+// The packed parts, with w and h as they lie.
+function nestLying(packed is map) returns array
+{
+    return mapArray(packed.placed, function(p)
+        {
+            return mergeMaps(p, { "w" : p.turned ? p.h : p.w, "h" : p.turned ? p.w : p.h });
+        });
+}
+
+// How many sheets a layout takes and how far it reaches on the last one.
+function nestEnd(lying is array) returns map
+{
+    var sheets = 0;
+    var x = 0;
+    for (var p in lying)
+    {
+        if (p.sheet + 1 > sheets)
+            x = 0;
+        sheets = max(sheets, p.sheet + 1);
+        if (p.sheet + 1 == sheets)
+            x = max(x, p.x + p.w);
+    }
+    return { "sheets" : sheets, "x" : x };
+}
+
 /**
  * Packs the parts when the Nest button is pressed, or when the distance, the way parts are picked or the
  * thickness of a nested feature is changed in its dialog. Anything else leaves the stored layout alone.
@@ -1007,24 +1032,30 @@ export function nestEditLogic(context is Context, id is Id, oldDefinition is map
         {
             outlines[key] = { "flat" : flat, "outline" : nestOutline(context, item.part, flat) };
             plain = plain && outlines[key].outline.plain;
-            // Room for the curves' pads, and the slide cannot work with nothing between parts.
-            gap = max(gap, max(1, settings.nestedDistance) + ceil(2 * outlines[key].outline.pad));
+            // Room for the curves' pads. The slide stops within 0.5 micrometre, so it aims for one more.
+            gap = max(gap, settings.nestedDistance + 1 + ceil(2 * outlines[key].outline.pad));
         }
         for (var c = 0; c < item.copies; c += 1)
             rects = append(rects, { "index" : size(rects), "key" : key, "part" : item.part, "copy" : c, "w" : flat.w, "h" : flat.h,
                         "lock" : nestLock(item, definition.grain) });
     }
     const slide = definition.closeGaps && !plain;
-    if (!slide)
-        gap = settings.nestedDistance;
     const margin = settings.nestedMargin;
     const width = settings.nestedWidth - 2 * margin;
     const height = settings.nestedHeight - 2 * margin;
-    var lying = [];
-    for (var p in nestPack(rects, width, height, gap).placed)
-        lying = append(lying, mergeMaps(p, { "w" : p.turned ? p.h : p.w, "h" : p.turned ? p.w : p.h }));
+    const distance = settings.nestedDistance;
+    const packed = nestPack(rects, width, height, distance);
+    var lying = nestLying(packed);
     if (slide)
-        lying = nestCloseGaps(lying, outlines, width, height, max(1, settings.nestedDistance));
+    {
+        // The little extra room can cost length or a sheet in a layout that fits exactly; then that stays.
+        const roomy = nestPack(rects, width, height, gap);
+        const closed = nestCloseGaps(nestLying(roomy), outlines, width, height, distance + 1);
+        const before = nestEnd(lying);
+        const after = nestEnd(closed);
+        if (roomy.missing == packed.missing && (after.sheets < before.sheets || (after.sheets == before.sheets && after.x <= before.x)))
+            lying = closed;
+    }
     var placements = [];
     for (var p in lying)
         placements = append(placements, {

@@ -18,7 +18,7 @@ into a Feature Studio. Derive the parts into a separate Part Studio first: Nest 
   then tried in the space that opened up, to save a sheet or shorten the last one. Curves become straight pieces with
   an allowance, so the gap at a curve can be up to about 0.2 mm more than the distance, never less. A part whose side
   bulges past its edges (a round side) counts as its rectangle. Parts do not go inside holes, and only turn by 90
-  degrees. It only applies when Nest is pressed; a layout with plain rectangles only skips it.
+  degrees. If closing gaps would not shorten the layout, the plain packing is kept. It only applies when Nest is pressed; a layout with plain rectangles only skips it.
 - **Interlocked parts** are measured on every rebuild: if one changed within its rectangle and is now too close to
   another, one of the two is parked with a warning.
 - Stored positions are whole micrometres (why: nothing is lost when Onshape saves the parameters).
@@ -56,4 +56,5 @@ remembered values are only checked in Onshape (list below).
 9. All with the thickness: the right parts move; change the thickness in the dialog (nests again); close, reopen and
    rebuild: nothing moves (the stored rows hold parts found by the feature, not picked by hand).
 10. Close gaps: the gap between curved parts closes; how long the button takes with 30 parts (here 1.7 s more than
-    without it), and the rebuild time (interlocked pairs are measured).
+    without it; 120 parts: 4 s more), and the rebuild time (interlocked pairs are measured). No warning may show right
+    after pressing Nest.

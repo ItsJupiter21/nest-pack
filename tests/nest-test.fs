@@ -409,7 +409,7 @@ function leastDistance(context is Context, d is map, what is string) returns num
         for (var j = 0; j < i; j += 1)
             least = min(least, evDistance(context, { "side0" : all[i], "side1" : all[j] }).distance / MM);
     }
-    check(least > d.distance / MM - 1e-3, what ~ ": never closer (" ~ roundToPrecision(least, 4) ~ ")");
+    check(least > d.distance / MM - 1e-6, what ~ ": never closer (" ~ roundToPrecision(least, 4) ~ ")");
     return least;
 }
 
@@ -463,7 +463,7 @@ export function gaps()
     check(reach(context) < off - 20, "bars and tee: the gap closes");
 
     // Many shapes at many distances: never closer, and the slide does use the outlines.
-    for (var mm in [0, 0.1, 1, 3.175, 7, 12.345678, 25])
+    for (var mm in [0, 0.1, 1, 3.175, 6.35, 7, 12.345678, 25, 60])
     {
         var reaches = [];
         for (var close in [false, true])
@@ -546,6 +546,17 @@ export function shapes()
     check(getFeatureWarning(context, newId() + "n") != undefined, "shapes: a filled hollow warns");
     check(evDistance(context, { "side0" : a, "side1" : b }).distance > 7 * MM - 0.001 * MM, "shapes: a filled hollow parks a part");
     check(abs(boxOf(context, b).minCorner[2]) < 1e-6 * meter, "shapes: the parked part lies flat");
+
+    // Parts that fit exactly still do: 4 ells of 138.25 with 9 between them fill 580.
+    context = newContext();
+    a = prism(context, newId() + "a", [[0, 0], [138.25, 0], [138.25, 50], [50, 50], [50, 380], [0, 380]], 12, [], identityTransform());
+    d = base([item(a, 4)]);
+    d.distance = 9 * MM;
+    d.closeGaps = true;
+    d = press(context, d);
+    check(size(d.placements) == 4 && d.placements[3].sheet == 0, "shapes: an exact fit stays on one sheet");
+    nest(context, newId() + "n", d);
+    leastDistance(context, d, "shapes: exact fit");
 
     // A closed ring is not entered, however much room there is inside.
     context = newContext();
