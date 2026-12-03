@@ -30,6 +30,7 @@ const NEST_INT = { (unitless) : [-1e9, 0, 1e9] } as IntegerBoundSpec;
 const NEST_TOLERANCE = 2;                 // micrometres
 const NEST_VARIABLE = "nestNextY";        // where the next Nest feature's sheets start
 const NEST_ATTRIBUTE = "nestPlaced";
+const NEST_SHEET_COLOR = color(0.8, 0.65, 0.45, 0.2);      // see-through, so the parts show inside the sheet
 
 // ---- units ----
 
@@ -616,12 +617,19 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
                 const sketch = newSketchOnPlane(context, id + ("outline" ~ s), { "sketchPlane" : sheetPlane });
                 skRectangle(sketch, "sheet", { "firstCorner" : vector(0, 0) * meter, "secondCorner" : vector(width, height) });
                 skSolve(sketch);
+                // Naming a sketch body is not documented, so a refusal only leaves the default name.
+                try silent
+                {
+                    setProperty(context, { "entities" : qCreatedBy(id + ("outline" ~ s), EntityType.BODY), "propertyType" : PropertyType.NAME,
+                                "value" : "Sheet Outline" ~ (sheets > 1 ? " " ~ (s + 1) : "") });
+                }
             }
             if (definition.stock)
             {
                 fCuboid(context, id + ("stock" ~ s), { "corner1" : vector(x, 0 * meter, 0 * meter), "corner2" : vector(x + width, height, thickness) });
                 const solid = qCreatedBy(id + ("stock" ~ s), EntityType.BODY);
                 setProperty(context, { "entities" : solid, "propertyType" : PropertyType.NAME, "value" : "Sheet " ~ (s + 1) });
+                setProperty(context, { "entities" : solid, "propertyType" : PropertyType.APPEARANCE, "value" : NEST_SHEET_COLOR });
                 opTransform(context, id + ("stockPlace" ~ s), { "bodies" : solid, "transform" : base });
             }
         }

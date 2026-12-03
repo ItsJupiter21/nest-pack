@@ -135,6 +135,10 @@ export function main()
     check(size(placed(context)) == 12, "copies made");
     checkLayout(context, definition, 0, 12, "first nest");
 
+    const solid = qCreatedBy(newId() + "nest" + "stock0", EntityType.BODY);
+    check(getProperty(context, { "entity" : solid, "propertyType" : PropertyType.APPEARANCE }).alpha < 0.5, "sheet is see-through");
+    check(getProperty(context, { "entity" : solid, "propertyType" : PropertyType.NAME }) == "Sheet 1", "sheet is named");
+
     // The pocket faces up: its floor and the rim around it both look up, only the base looks down.
     var ups = 0;
     var downs = 0;
