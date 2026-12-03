@@ -44,7 +44,7 @@ function item(part is Query, copies is number) returns map
 
 function base(items is array) returns map
 {
-    return { "items" : items, "width" : 600 * MM, "height" : 400 * MM, "margin" : 10 * MM, "distance" : 7 * MM,
+    return { "pick" : NestPick.PICK, "thickness" : 6 * MM, "leaveOut" : qNothing(), "items" : items, "width" : 600 * MM, "height" : 400 * MM, "margin" : 10 * MM, "distance" : 7 * MM,
             "grain" : NestGrain.WIDTH, "corner" : qNothing(), "outlines" : true, "stock" : false, "nested" : false,
             "nestedWidth" : 0, "nestedHeight" : 0, "nestedMargin" : 0, "nestedDistance" : 0, "placements" : [] };
 }
@@ -317,4 +317,78 @@ export function changes()
     check(boxOf(c4, h).minCorner[1] / MM > 440, "the second Nest starts above the first");
     checkLayout(c4, d5, 440, 5, "second nest");
     return c4;
+}
+
+// Choosing all parts of one thickness. Run with --entry thickness.
+export function thickness()
+{
+    const context = newContext();
+    const tilt = rotationAround(line(vector(3, 5, 7) * MM, normalize(vector(1, 2, 3))), 41 * degree);
+    const a = prism(context, newId() + "a", rect(200, 60), 6, [], identityTransform());
+    const b = prism(context, newId() + "b", rect(100, 60), 6, [[20, 20, 50, 50, 10]], tilt);
+    const c = prism(context, newId() + "c", rect(100, 60), 5, [], transform(vector(0, 0, 100) * MM));
+    const slim = prism(context, newId() + "slim", rect(60, 6), 50, [], transform(vector(0, 0, 200) * MM));   // 6 thick, standing on its edge
+    const e = prism(context, newId() + "e", rect(80, 80), 6.005, [], transform(vector(0, 0, 400) * MM));
+    const out = prism(context, newId() + "out", rect(70, 70), 6, [], transform(vector(0, 0, 500) * MM));
+    fCylinder(context, newId() + "cyl", { "bottomCenter" : vector(0, 0, 600) * MM, "topCenter" : vector(0, 0, 640) * MM, "radius" : 3 * MM });
+    opSphere(context, newId() + "ball", { "center" : vector(0, 0, 700) * MM, "radius" : 3 * MM });
+    const where = function(body) { return boxOf(context, body).minCorner; };
+    const cBefore = where(c);
+
+    var d = base([item(b, 3)]);
+    d.pick = NestPick.THICKNESS;
+    d.leaveOut = out;
+    d = press(context, d);
+    check(size(d.placements) == 6, "thickness: 4 parts, one of them 3 times (" ~ size(d.placements) ~ ")");
+    d.stock = true;
+    nest(context, newId() + "n", d);
+    check(size(placed(context)) == 6, "thickness: 6 placed");
+    checkLayout(context, d, 0, 6, "thickness");
+    check(tolerantEquals(cBefore, where(c)), "thickness: another thickness is left alone");
+    check(size(evaluateQuery(context, qIntersection([qHasAttribute("nestPlaced"), out]))) == 0, "thickness: a left out part is left alone");
+
+    // A second Nest of the same thickness must not take the first one's parts or its sheet solid.
+    const aNow = where(a);
+    const f = prism(context, newId() + "f", rect(30, 30), 6, [], transform(vector(0, 0, 900) * MM));
+    var d2 = base([]);
+    d2.pick = NestPick.THICKNESS;
+    d2.leaveOut = out;
+    d2 = press(context, d2);
+    check(size(d2.placements) == 1, "thickness: a second Nest only takes the new part");
+    nest(context, newId() + "n2", d2);
+    check(tolerantEquals(aNow, where(a)) && where(f)[1] > 400 * MM, "thickness: the first Nest's parts stay");
+
+    check(size(evaluateQuery(context, qIntersection([qHasAttribute("nestPlaced"), qHasAttribute("nestSheet")]))) == 0, "thickness: a sheet solid is not a part");
+
+    // A part added after nesting is parked until Nest is pressed.
+    const c3 = newContext();
+    const a3 = prism(c3, newId() + "a", rect(200, 60), 6, [], identityTransform());
+    var d3 = base([]);
+    d3.pick = NestPick.THICKNESS;
+    d3 = press(c3, d3);
+    const late = prism(c3, newId() + "late", rect(50, 50), 6, [], identityTransform());
+    nest(c3, newId() + "n", d3);
+    check(boxOf(c3, late).maxCorner[0] < 0 * MM && boxOf(c3, a3).minCorner[0] > 0 * MM, "thickness: a new part is parked");
+    check(getFeatureWarning(c3, newId() + "n") != undefined, "thickness: and it warns");
+
+    // Changing the mode or the thickness in the dialog nests again; nothing else does.
+    const c4 = newContext();
+    const a4 = prism(c4, newId() + "a", rect(200, 60), 6, [], identityTransform());
+    prism(c4, newId() + "b", rect(100, 60), 6, [], transform(vector(0, 0, 50) * MM));
+    prism(c4, newId() + "c", rect(100, 60), 3, [], transform(vector(0, 0, 90) * MM));
+    const picked = press(c4, base([item(a4, 1)]));
+    var byThickness = picked;
+    byThickness.pick = NestPick.THICKNESS;
+    const second = nestEditLogic(c4, newId() + "e", picked, byThickness, false, {}, qNothing(), "");
+    check(size(picked.placements) == 1 && size(second.placements) == 2, "thickness: switching the mode nests again");
+    var thin = second;
+    thin.items = [];
+    thin.thickness = 3 * MM;
+    check(size(nestEditLogic(c4, newId() + "e", second, thin, false, {}, qNothing(), "").placements) == 1, "thickness: a new thickness nests again");
+    check(nestEditLogic(c4, newId() + "e", thin, thin, false, {}, qNothing(), "").placements == thin.placements, "thickness: no change, no nesting");
+    thin.thickness = 4 * MM;
+    nest(c4, newId() + "none", thin);
+    check(featureHasError(c4, newId() + "none"), "thickness: none found is an error");
+    println(getFeatureError(c4, newId() + "none"));
+    return context;
 }

@@ -20,6 +20,15 @@ export enum NestGrain
     HEIGHT
 }
 
+export enum NestPick
+{
+    annotation { "Name" : "Pick parts" }
+    PICK,
+    annotation { "Name" : "All with the thickness" }
+    THICKNESS
+}
+
+const NEST_THICKNESS = { (meter) : [0.00001, 0.006, 5], (millimeter) : 6, (inch) : 0.25 } as LengthBoundSpec;
 const NEST_SHEET_WIDTH = { (meter) : [0.001, 0.6, 50], (millimeter) : 600, (inch) : 24 } as LengthBoundSpec;
 const NEST_SHEET_HEIGHT = { (meter) : [0.001, 0.4, 50], (millimeter) : 400, (inch) : 16 } as LengthBoundSpec;
 const NEST_DISTANCE = { (meter) : [0, 0.007, 5], (millimeter) : 7, (inch) : 0.28 } as LengthBoundSpec;
@@ -28,8 +37,10 @@ const NEST_COPIES = { (unitless) : [1, 1, 500] } as IntegerBoundSpec;
 const NEST_INT = { (unitless) : [-1e9, 0, 1e9] } as IntegerBoundSpec;
 
 const NEST_TOLERANCE = 2;                 // micrometres
+const NEST_SAME_THICKNESS = 10;           // micrometres
 const NEST_VARIABLE = "nestNextY";        // where the next Nest feature's sheets start
 const NEST_ATTRIBUTE = "nestPlaced";
+const NEST_SHEET_ATTRIBUTE = "nestSheet";
 const NEST_SHEET_COLOR = color(0.8, 0.65, 0.45, 0.2);      // see-through, so the parts show inside the sheet
 
 // ---- units ----
@@ -130,6 +141,44 @@ function nestGrainDirection(context is Context, item is map, up is Vector)
     const d = evAxis(context, { "axis" : item.grainEdge }).direction;
     const flat = d - up * dot(d, up);
     return norm(flat) < 1e-3 ? undefined : normalize(flat);
+}
+
+// The thickness of a part lying flat, in micrometres, or undefined for one without planar faces.
+function nestThickness(context is Context, body is Query, topFace is Query)
+{
+    const up = nestUp(context, body, topFace);
+    if (up == undefined)
+        return undefined;
+    const cs = coordSystem(vector(0, 0, 0) * meter, nestReference(up), up);
+    const bb = evBox3d(context, { "topology" : body, "cSys" : cs, "tight" : true });
+    return nestUm(bb.maxCorner[2] - bb.minCorner[2]);
+}
+
+// The parts to nest: { items, found }. Picking by thickness adds every other solid of that thickness to
+// the listed ones, except left out parts, sheets and parts another Nest has placed. "found" counts the
+// thicknesses that were seen (micrometres), for the error message.
+function nestItems(context is Context, definition is map) returns map
+{
+    var items = [];
+    for (var item in definition.items)
+        if (!isQueryEmpty(context, item.part))
+            items = append(items, item);
+    var found = {};
+    if (definition.pick != NestPick.THICKNESS)
+        return { "items" : items, "found" : found };
+    const listed = qUnion(mapArray(items, function(item) { return item.part; }));
+    const others = qSubtraction(qAllModifiableSolidBodies(), qUnion([listed, definition.leaveOut,
+                    qHasAttribute(NEST_ATTRIBUTE), qHasAttribute(NEST_SHEET_ATTRIBUTE)]));
+    for (var body in evaluateQuery(context, others))
+    {
+        const t = nestThickness(context, body, qNothing());
+        if (t == undefined)
+            continue;
+        found[t] = (found[t] == undefined ? 0 : found[t]) + 1;
+        if (abs(t - nestUm(definition.thickness)) <= NEST_SAME_THICKNESS)
+            items = append(items, { "part" : body, "copies" : 1, "topFace" : qNothing(), "keepGrain" : false, "grainEdge" : qNothing() });
+    }
+    return { "items" : items, "found" : found };
 }
 
 // How a part lies flat: { transform, w, h, t } with whole-micrometre sizes, or { error }.
@@ -359,22 +408,23 @@ function nestSettings(definition is map) returns map
 }
 
 /**
- * Packs the parts when the Nest button is pressed, or when the distance of a nested feature is changed in
- * its dialog. Anything else leaves the stored layout alone.
+ * Packs the parts when the Nest button is pressed, or when the distance, the way parts are picked or the
+ * thickness of a nested feature is changed in its dialog. Anything else leaves the stored layout alone.
  */
 export function nestEditLogic(context is Context, id is Id, oldDefinition is map, definition is map, isCreating is boolean,
     specifiedParameters is map, hiddenQueries is Query, clickedButton is string) returns map
 {
     const newDistance = definition.nested && oldDefinition.distance != undefined && definition.distance != undefined &&
         nestUmUp(oldDefinition.distance) != nestUmUp(definition.distance);
-    if (clickedButton != "nest" && !newDistance)
+    const newPick = definition.nested && oldDefinition.pick != undefined && (oldDefinition.pick != definition.pick ||
+            (definition.pick == NestPick.THICKNESS && oldDefinition.thickness != undefined && definition.thickness != undefined &&
+                nestUm(oldDefinition.thickness) != nestUm(definition.thickness)));
+    if (clickedButton != "nest" && !newDistance && !newPick)
         return definition;
     const settings = nestSettings(definition);
     var rects = [];
-    for (var item in definition.items)
+    for (var item in nestItems(context, definition).items)
     {
-        if (isQueryEmpty(context, item.part))
-            continue;
         const flat = nestFlat(context, item);
         if (flat.error != undefined)
             continue;       // the feature itself reports it
@@ -412,6 +462,19 @@ annotation { "Feature Type Name" : "Nest",
 export const nest = defineFeature(function(context is Context, id is Id, definition is map)
     precondition
     {
+        annotation { "Name" : "Choose parts by", "UIHint" : [UIHint.REMEMBER_PREVIOUS_VALUE, UIHint.SHOW_LABEL] }
+        definition.pick is NestPick;
+
+        if (definition.pick == NestPick.THICKNESS)
+        {
+            annotation { "Name" : "Thickness", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE,
+                        "Description" : "Every solid of this thickness is nested once. List a part below only to give it copies, a top face or a grain." }
+            isLength(definition.thickness, NEST_THICKNESS);
+
+            annotation { "Name" : "Leave out", "Filter" : EntityType.BODY && BodyType.SOLID }
+            definition.leaveOut is Query;
+        }
+
         annotation { "Name" : "Parts", "Item name" : "part", "Driven query" : "part", "Item label template" : "#part (#copies)",
                     "UIHint" : [UIHint.COLLAPSE_ARRAY_ITEMS] }
         definition.items is array;
@@ -504,13 +567,10 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         // Every picked part, how it lies flat, and where its copies go.
         var parts = [];
         var bodies = [];
-        for (var i = 0; i < size(definition.items); i += 1)
+        const all = nestItems(context, definition);
+        for (var item in all.items)
         {
-            const item = definition.items[i];
-            const found = evaluateQuery(context, item.part);
-            if (size(found) == 0)
-                continue;
-            const body = found[0];
+            const body = evaluateQuery(context, item.part)[0];
             if (isIn(body, bodies))
                 throw regenError("A part is listed twice. Use Copies instead.", ["items"], body);
             if (getAttribute(context, { "entity" : body, "name" : NEST_ATTRIBUTE }) != undefined)
@@ -518,18 +578,28 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
             const flat = nestFlat(context, item);
             if (flat.error != undefined)
                 throw regenError("The highlighted part " ~ flat.error ~ ".", ["items"], body);
-            if (size(parts) > 0 && abs(flat.t - parts[0].flat.t) > NEST_TOLERANCE)
+            if (definition.pick == NestPick.THICKNESS && abs(flat.t - nestUm(definition.thickness)) > NEST_SAME_THICKNESS)
+                throw regenError("The highlighted part in the list is " ~ flat.t / 1000 ~ " mm thick, not " ~
+                            nestUm(definition.thickness) / 1000 ~ " mm.", ["items"], body);
+            if (definition.pick == NestPick.PICK && size(parts) > 0 && abs(flat.t - parts[0].flat.t) > NEST_SAME_THICKNESS)
                 throw regenError("All parts in one Nest need the same thickness: the highlighted part is " ~ flat.t / 1000 ~
                             " mm, the first is " ~ parts[0].flat.t / 1000 ~ " mm. Use one Nest per thickness.", ["items"], body);
             bodies = append(bodies, body);
             parts = append(parts, { "item" : item, "body" : body, "flat" : flat, "lock" : nestLock(item, definition.grain),
                         "spots" : makeArray(item.copies, undefined) });
         }
+        if (size(parts) == 0 && definition.pick == NestPick.THICKNESS)
+        {
+            var seen = "";
+            for (var t, n in all.found)
+                seen = seen ~ (seen == "" ? " Found: " : ", ") ~ t / 1000 ~ " mm (" ~ n ~ ")";
+            throw regenError("No parts are " ~ nestUm(definition.thickness) / 1000 ~ " mm thick." ~ seen ~ (seen == "" ? "" : "."), ["thickness"]);
+        }
         if (size(parts) == 0)
             throw regenError("Select the parts to lay out.", ["items"]);
         if (!definition.nested)
         {
-            reportFeatureInfo(context, id, "Press Nest to lay out the parts.");
+            reportFeatureInfo(context, id, "Press Nest to lay out " ~ size(parts) ~ (size(parts) == 1 ? " part." : " different parts."));
             return;
         }
 
@@ -628,6 +698,7 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
             {
                 fCuboid(context, id + ("stock" ~ s), { "corner1" : vector(x, 0 * meter, 0 * meter), "corner2" : vector(x + width, height, thickness) });
                 const solid = qCreatedBy(id + ("stock" ~ s), EntityType.BODY);
+                setAttribute(context, { "entities" : solid, "name" : NEST_SHEET_ATTRIBUTE, "attribute" : true });
                 setProperty(context, { "entities" : solid, "propertyType" : PropertyType.NAME, "value" : "Sheet " ~ (s + 1) });
                 setProperty(context, { "entities" : solid, "propertyType" : PropertyType.APPEARANCE, "value" : NEST_SHEET_COLOR });
                 opTransform(context, id + ("stockPlace" ~ s), { "bodies" : solid, "transform" : base });
@@ -656,6 +727,6 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         }
         else
             reportFeatureInfo(context, id, count ~ (count == 1 ? " part on " : " parts on ") ~ sheets ~ (sheets == 1 ? " sheet." : " sheets."));
-    }, { "items" : [], "margin" : 10 * millimeter, "distance" : 7 * millimeter, "grain" : NestGrain.WIDTH,
+    }, { "pick" : NestPick.PICK, "thickness" : 6 * millimeter, "leaveOut" : qNothing(), "items" : [], "margin" : 10 * millimeter, "distance" : 7 * millimeter, "grain" : NestGrain.WIDTH,
          "corner" : qNothing(), "outlines" : true, "stock" : false, "nested" : false, "nestedWidth" : 0, "nestedHeight" : 0,
          "nestedMargin" : 0, "nestedDistance" : 0, "placements" : [] });
