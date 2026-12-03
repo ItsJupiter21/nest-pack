@@ -40,6 +40,7 @@ const NEST_INT = { (unitless) : [-1e9, 0, 1e9] } as IntegerBoundSpec;
 const NEST_TOLERANCE = 2;                 // micrometres
 const NEST_SAME_THICKNESS = 10;           // micrometres
 const NEST_SAG = 60;                      // micrometres a curve may bulge past its straight pieces
+const NEST_TRIES = 400;                   // how many parts to place while searching for the best layout of a sheet, about
 const NEST_VARIABLE = "nestNextY";        // where the next Nest feature's sheets start
 const NEST_ATTRIBUTE = "nestPlaced";
 const NEST_SHEET_ATTRIBUTE = "nestSheet";
@@ -1000,22 +1001,25 @@ function nestGrow(strips is array, strip is number, gap is number) returns map
 }
 
 // The spot with the lowest cost for one shape on a sheet: { x, row, cost }, or undefined when nothing is
-// below "limit". The cost is the part's right end, or the middle of its length when "centred".
-export function nestSeat(taken is array, shape is map, width is number, height is number, strip is number, centred is boolean, limit)
+// below "limit". The cost weighs how far right and how far up the part reaches: aim.x and aim.y, with
+// aim.w and aim.h for the part of its own width and height that counts.
+export function nestSeat(taken is array, shape is map, width is number, height is number, strip is number, aim is map, limit)
 {
     const last = floor((height - shape.h) / strip + 1e-9);
-    const weight = shape.w * (centred ? 0.5 : 1);
     const grown = shape.grown.strips;
     const n = size(grown);
     const rows = size(taken);
     const step = shape.step;
     var best = undefined;
-    var most = width - shape.w + 1;     // it must lie left of this
-    if (limit != undefined)
-        most = min(most, limit - weight);
     var k = 0;
-    for (var row = 0; row <= last && most > 0; row += 1)
+    for (var row = 0; row <= last; row += 1)
     {
+        const base = aim.x * aim.w * shape.w + aim.y * (row * strip + aim.h * shape.h);
+        var most = width - shape.w + 1;     // it must lie left of this
+        if (limit != undefined)
+            most = min(most, (limit - base) / aim.x);
+        if (most <= 0)
+            continue;
         const first = row - shape.grown.extra;
         var x = 0;
         var clean = 0;
@@ -1051,57 +1055,62 @@ export function nestSeat(taken is array, shape is map, width is number, height i
         }
         if (clean < n || x >= most)
             continue;
-        best = { "x" : x, "row" : row, "cost" : x + weight };
-        most = x;
+        limit = base + aim.x * x;
+        best = { "x" : x, "row" : row, "cost" : limit };
     }
     return best;
 }
 
-// Packs rects by outline in the given order, like nestPackOrder.
-function nestOutlineOrder(rects is array, shapes is map, width is number, height is number, strip is number, centred is boolean) returns map
+// The next of a fixed row of random whole numbers: the same parts always give the same layout.
+function nestRandom(seed is number) returns number
 {
-    const empty = makeArray(ceil(height / strip), []);
-    var sheets = [];
+    return (seed * 16807) % 2147483647;
+}
+
+// One try at one sheet: places as many rects as it can, in order. Returns { placed, rest, area, seed }.
+function nestFillSheet(rects is array, shapes is map, width is number, height is number, strip is number, aim is map, seed is number) returns map
+{
+    var taken = makeArray(ceil(height / strip), []);
     var placed = [];
-    var missing = 0;
+    var rest = [];
+    var area = 0;
+    var full = {};      // shapes that no longer fit on this sheet, whatever the aim
     for (var rect in rects)
     {
         var found = undefined;
-        var at = 0;
-        for (var s = 0; s <= size(sheets) && found == undefined; s += 1)
-        {
-            at = s;
-            var cost = undefined;
+        if (full[rect.key] != true)
             for (var shape in shapes[rect.key])
             {
                 if (shape.w > width || shape.h > height)
                     continue;
-                const seat = nestSeat(s == size(sheets) ? empty : sheets[s], shape, width, height, strip, centred, cost);
-                if (seat != undefined && (cost == undefined || seat.cost < cost))
+                if (aim.vary)
                 {
-                    cost = seat.cost;
-                    found = mergeMaps(seat, { "shape" : shape });
+                    seed = nestRandom(seed);
+                    aim.w = seed % 2 == 0 ? 1 : 0.5;
+                    aim.h = seed % 4 < 2 ? 1 : 0.5;
                 }
+                const seat = nestSeat(taken, shape, width, height, strip, aim, found == undefined ? undefined : found.cost);
+                if (seat != undefined && (found == undefined || seat.cost < found.cost))
+                    found = mergeMaps(seat, { "shape" : shape });
             }
-        }
         if (found == undefined)
         {
-            missing += 1;
+            full[rect.key] = true;
+            rest = append(rest, rect);
             continue;
         }
-        if (at == size(sheets))
-            sheets = append(sheets, empty);
         for (var i = 0; i < size(found.shape.strips); i += 1)
         {
-            var row = sheets[at][found.row + i];
+            var row = taken[found.row + i];
             for (var s in found.shape.strips[i])
                 row = nestAdd(row, found.x + s[0], found.x + s[1]);
-            sheets[at][found.row + i] = row;
+            taken[found.row + i] = row;
         }
-        placed = append(placed, mergeMaps(rect, { "sheet" : at, "x" : found.x, "y" : floor(found.row * strip), "turn" : found.shape.turn,
+        area += found.shape.area;
+        placed = append(placed, mergeMaps(rect, { "sheet" : 0, "x" : found.x, "y" : floor(found.row * strip), "turn" : found.shape.turn,
                         "w" : found.shape.w, "h" : found.shape.h }));
     }
-    return { "placed" : placed, "missing" : missing };
+    return { "placed" : placed, "rest" : rest, "area" : area, "seed" : seed };
 }
 
 function nestDivisor(a is number, b is number) returns number
@@ -1115,19 +1124,9 @@ function nestDivisor(a is number, b is number) returns number
     return a;
 }
 
-// Packs by outline towards the bottom edge: towards the left edge of the sheet turned a quarter, turned back.
-export function nestPackDown(rects is array, outlines is map, width is number, height is number, gap is number) returns map
-{
-    const swapped = mapArray(rects, function(q) { return mergeMaps(q, { "lock" : q.lock == 0 ? 0 : 3 - q.lock }); });
-    const packed = nestPackOutlines(swapped, outlines, height, width, gap);
-    return { "missing" : packed.missing, "placed" : mapArray(packed.placed, function(q)
-            {
-                return mergeMaps(q, { "x" : width - q.y - q.h, "y" : q.x, "w" : q.h, "h" : q.w, "turn" : (q.turn + 1) % 4,
-                            "lock" : q.lock == 0 ? 0 : 3 - q.lock });
-            }) };
-}
-
-// Packs by outline in a few ways and keeps the best. "gap" includes room for the curves' pads.
+// Packs by outline, one sheet after the other. Each sheet is tried in a few fixed ways (towards the left and
+// towards the bottom) and then in random ones, and the try that uses the most of the sheet wins; on the last
+// sheet the one that leaves the biggest clean strip. "gap" includes room for the curves' pads.
 export function nestPackOutlines(rects is array, outlines is map, width is number, height is number, gap is number) returns map
 {
     // Finer strips fit better and cost more time, so fewer parts get finer ones.
@@ -1150,26 +1149,79 @@ export function nestPackOutlines(rects is array, outlines is map, width is numbe
                 while (nestDivisor(step, size(grown.strips)) > 1)
                     step += 1;
                 all = append(all, { "turn" : turn, "step" : step, "w" : turn % 2 == 0 ? found.flat.w : found.flat.h, "h" : turn % 2 == 0 ? found.flat.h : found.flat.w,
-                            "strips" : strips, "grown" : grown });
+                            "strips" : strips, "grown" : grown, "area" : size(all) == 0 ? nestArea(strips) : all[0].area });       // rounding must not make turns differ
             }
             shapes[rect.key] = all;
         }
-    var best = undefined;
-    for (var key in [function(q) { return q.w * q.h; }, function(q) { return max(q.w, q.h); }])
-        for (var centred in [false, true])
+    var rest = sort(rects, function(a, b)
         {
-            if (n > 40 && best != undefined)
-                break;          // big jobs: one way is slow enough
-            const order = sort(rects, function(a, b)
-                {
-                    const d = key(b) - key(a);
-                    return d == 0 ? a.index - b.index : d;
-                });
-            const result = nestOutlineOrder(order, shapes, width, height, strip, centred);
-            if (best == undefined || nestBetter(result, best, width, height))
+            const d = b.w * b.h - a.w * a.h;
+            return d == 0 ? a.index - b.index : d;
+        });
+    const byLength = sort(rects, function(a, b)
+        {
+            const d = max(b.w, b.h) - max(a.w, a.h);
+            return d == 0 ? a.index - b.index : d;
+        });
+    var placed = [];
+    var sheet = 0;
+    var seed = 1;
+    while (size(rest) > 0)
+    {
+        var best = undefined;
+        const tries = max(2, min(120, floor(NEST_TRIES / size(rest))));
+        for (var i = 0; i < tries; i += 1)
+        {
+            var order = rest;
+            var aim = { "x" : 1, "y" : 0, "w" : 1, "h" : 1, "vary" : false };
+            if (i == 1)
+                aim = { "x" : 0.02, "y" : 1, "w" : 1, "h" : 1, "vary" : false };
+            else if (i == 2 || i == 3)
+                aim.w = 0.5;
+            else if (i > 3)
+            {
+                seed = nestRandom(seed);
+                const x = seed / 2147483647;
+                seed = nestRandom(seed);
+                const y = seed / 2147483647;
+                aim = { "x" : max(0.02, x * x), "y" : y * y, "w" : 1, "h" : 1, "vary" : true };
+            }
+            if (i % 2 == 1 && i > 1)
+            {
+                // The same parts by length instead of area.
+                var left = {};
+                for (var rect in rest)
+                    left[rect.index] = true;
+                order = filter(byLength, function(rect) { return left[rect.index] == true; });
+            }
+            const result = nestFillSheet(order, shapes, width, height, strip, aim, seed);
+            seed = result.seed;
+            if (best == undefined || result.area > best.area * (1 + 1e-9) ||
+                (result.area > best.area * (1 - 1e-9) && nestEnd(result.placed, width, height).strip > nestEnd(best.placed, width, height).strip))
                 best = result;
         }
-    return best;
+        if (size(best.placed) == 0)
+            break;
+        for (var p in best.placed)
+            placed = append(placed, mergeMaps(p, { "sheet" : sheet }));
+        sheet += 1;
+        rest = sort(best.rest, function(a, b)
+            {
+                const d = b.w * b.h - a.w * a.h;
+                return d == 0 ? a.index - b.index : d;
+            });
+    }
+    return { "placed" : placed, "missing" : size(rest) };
+}
+
+// The area of strips, in strips of one micrometre.
+function nestArea(strips is array) returns number
+{
+    var area = 0;
+    for (var row in strips)
+        for (var s in row)
+            area += s[1] - s[0];
+    return area;
 }
 
 // How many sheets a layout takes, and the biggest clean strip left on the last one: to the right of the
@@ -1273,11 +1325,10 @@ export function nestEditLogic(context is Context, id is Id, oldDefinition is map
     var best = nestLying(nestPack(rects, width, height, distance));
     if (slide)
     {
-        // By rectangles with a little extra room, and by outline to the left and to the bottom, all slid
-        // together. The plain packing stays when none is better: the extra room can cost length in a layout
+        // By rectangles with a little extra room, and by outline, both slid
+        // together. The plain packing stays when neither is better: the extra room can cost length in a layout
         // that fits exactly.
-        for (var layout in [nestLying(nestPack(rects, width, height, gap)), nestPackOutlines(rects, outlines, width, height, gap),
-                    nestPackDown(rects, outlines, width, height, gap)])
+        for (var layout in [nestLying(nestPack(rects, width, height, gap)), nestPackOutlines(rects, outlines, width, height, gap)])
         {
             layout.placed = nestCloseGaps(layout.placed, outlines, distance + 1);
             if (nestBetter(layout, best, width, height))

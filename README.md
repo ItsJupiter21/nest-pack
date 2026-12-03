@@ -16,8 +16,10 @@ into a Feature Studio. Derive the parts into a separate Part Studio first: Nest 
   variable changes it, the layout stays and a warning shows. The sheet edge margin is separate.
 - **Fit by outline** (on by default): parts are packed by their real outlines, with all four quarter turns, so one can
   lie in another's hollow. The sheet is cut into strips and a part covers stretches of them; afterwards parts slide left
-  and down until their exact outlines are the distance apart. Tried towards the left and towards the bottom, next to the
-  plain rectangle packing. The winner has the fewest sheets, then the biggest clean strip left on the last sheet. Curves
+  and down until their exact outlines are the distance apart. Sheets are filled one by one. Each is
+  tried in a few fixed ways and then in random ones (the same parts always give the same result; more parts get fewer
+  tries), and the try that fills most wins. The plain rectangle packing competes too. The winner has the fewest sheets,
+  then the biggest clean strip left on the last sheet. Curves
   become straight pieces with an allowance, so the gap at a curve can be up to about 0.2 mm more than the distance,
   never less. A part whose side bulges past its edges (a round side) counts as its rectangle. Parts do not go inside
   holes, and only turn by 90 degrees. Plain rectangles only: skipped.
@@ -59,4 +61,4 @@ remembered values are only checked in Onshape (list below).
 9. All with the thickness: the right parts move; change the thickness in the dialog (nests again); close, reopen and
    rebuild: nothing moves (the stored rows hold parts found by the feature, not picked by hand).
 10. Fit by outline: side plates lie in each other's hollows; no warning may show right after pressing Nest; how long the
-    button takes with 30 parts (here 3 s more than without it; 120 parts: 7 s more), and the rebuild time (interlocked pairs are measured), 1 s here for 30 parts.
+    button takes with 30 parts (here 4 s more than without it; 120 parts: 7 s more), and the rebuild time (interlocked pairs are measured), 1 s here for 30 parts.

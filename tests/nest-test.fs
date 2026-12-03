@@ -604,20 +604,19 @@ export function shapes()
     for (var taken in [[[[90, 200]], [[0, 100]]], [[[0, 100]], [[90, 200]]]])
     {
         const strips = [[[0, 50]], [[0, 50]]];
-        const seat = nestSeat(taken, { "w" : 50, "h" : 2, "step" : 1, "strips" : strips, "grown" : { "strips" : strips, "extra" : 0 } }, 1000, 2, 1, false, undefined);
+        const seat = nestSeat(taken, { "w" : 50, "h" : 2, "step" : 1, "strips" : strips, "grown" : { "strips" : strips, "extra" : 0 } }, 1000, 2, 1, { "x" : 1, "y" : 0, "w" : 1, "h" : 1 }, undefined);
         check(seat.x == 200, "shapes: pushed past both");
     }
 
-    // The grain by outline, towards the left and the bottom: free parts turn, locked ones never do.
+    // The grain by outline: free parts turn, locked ones never do.
     const arm = { 1 : { "outline" : { "pieces" : [[0, 0, 300000, 0, 0], [300000, 0, 0, 50000, 0], [0, 50000, 0, 0, 0]], "pad" : 0, "plain" : false, "loop" : true },
                 "flat" : { "w" : 300000, "h" : 50000 } } };
-    for (var down in [false, true])
-        for (var lock in [1, 2])
+    for (var lock in [1, 2])
         {
             var many = [];
             for (var i = 0; i < 5; i += 1)
                 many = append(many, { "index" : i, "key" : 1, "w" : 300000, "h" : 50000, "lock" : lock });
-            const result = down ? nestPackDown(many, arm, 320000, 330000, 7000) : nestPackOutlines(many, arm, 320000, 330000, 7000);
+            const result = nestPackOutlines(many, arm, 320000, 330000, 7000);
             check(result.missing == 0, "shapes: grain " ~ lock ~ ": all placed");
             for (var q in result.placed)
                 if (q.turn % 2 != lock - 1 || q.lock != lock || q.w != (lock == 1 ? 300000 : 50000))
@@ -777,8 +776,9 @@ export function plates()
             for (var p in d.placements)
                 sheets[1] = max(sheets[1], p.sheet + 1);
             println("plates " ~ 2 * copies ~ ", distance " ~ distance ~ ": sheets " ~ sheets[0] ~ " -> " ~ sheets[1] ~ ", left over " ~ leftOver(d)[1]);
-            check(sheets[0] == 2 * copies && sheets[1] <= copies, "plates: at least two on a sheet");
-            check(leftOver(d)[1] > 0.48, "plates: no taller together than one alone");
+            check(sheets[0] == 2 * copies && sheets[1] == (copies == 1 ? 1 : 2), "plates: three on a sheet");
+            if (copies == 1)
+                check(leftOver(d)[1] > 0.48, "plates: no taller together than one alone");
         }
     return context;
 }
