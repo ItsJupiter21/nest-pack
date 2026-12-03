@@ -44,7 +44,7 @@ function item(part is Query, copies is number) returns map
 
 function base(items is array) returns map
 {
-    return { "pick" : NestPick.PICK, "thickness" : 6 * MM, "leaveOut" : qNothing(), "items" : items, "width" : 600 * MM, "height" : 400 * MM, "margin" : 10 * MM, "distance" : 7 * MM,
+    return { "pick" : NestPick.PICK, "thickness" : 6 * MM, "leaveOut" : qNothing(), "items" : items, "closeGaps" : false, "width" : 600 * MM, "height" : 400 * MM, "margin" : 10 * MM, "distance" : 7 * MM,
             "grain" : NestGrain.WIDTH, "corner" : qNothing(), "outlines" : true, "stock" : false, "nested" : false,
             "nestedWidth" : 0, "nestedHeight" : 0, "nestedMargin" : 0, "nestedDistance" : 0, "placements" : [] };
 }
@@ -390,5 +390,254 @@ export function thickness()
     nest(c4, newId() + "none", thin);
     check(featureHasError(c4, newId() + "none"), "thickness: none found is an error");
     println(getFeatureError(c4, newId() + "none"));
+    return context;
+}
+
+// Every pair of placed parts on a sheet is at least the distance apart; returns the smallest distance (mm).
+function leastDistance(context is Context, d is map, what is string) returns number
+{
+    const all = placed(context);
+    var least = 1e9;
+    for (var i = 0; i < size(all); i += 1)
+    {
+        const bb = boxOf(context, all[i]);
+        const x = bb.minCorner[0] / MM;
+        const left = floor(x / (d.width / MM * 1.1)) * d.width / MM * 1.1;
+        const m = d.margin / MM - 2e-3;
+        if (x < left + m || bb.maxCorner[0] / MM > left + d.width / MM - m || bb.minCorner[1] / MM < m || bb.maxCorner[1] / MM > d.height / MM - m)
+            throw "FAILED: " ~ what ~ ": off the sheet";
+        for (var j = 0; j < i; j += 1)
+            least = min(least, evDistance(context, { "side0" : all[i], "side1" : all[j] }).distance / MM);
+    }
+    check(least > d.distance / MM - 1e-3, what ~ ": never closer (" ~ roundToPrecision(least, 4) ~ ")");
+    return least;
+}
+
+// How far right the placed parts reach (mm).
+function reach(context is Context) returns number
+{
+    var x = 0;
+    for (var b in placed(context))
+        x = max(x, boxOf(context, b).maxCorner[0] / MM);
+    return x;
+}
+
+// Holes of radius r (mm) through the part, at [x, y] points.
+function drill(context is Context, id is Id, body is Query, r is number, points is array)
+{
+    for (var i = 0; i < size(points); i += 1)
+    {
+        fCylinder(context, id + ("c" ~ i), { "bottomCenter" : vector(points[i][0], points[i][1], -100) * MM, "topCenter" : vector(points[i][0], points[i][1], 100) * MM, "radius" : r * MM });
+        opBoolean(context, id + ("b" ~ i), { "tools" : qCreatedBy(id + ("c" ~ i), EntityType.BODY), "targets" : body, "operationType" : BooleanOperationType.SUBTRACTION });
+    }
+}
+
+function disc(context is Context, id is Id, r is number, t is number) returns Query
+{
+    fCylinder(context, id, { "bottomCenter" : vector(0, 0, 0) * MM, "topCenter" : vector(0, 0, t) * MM, "radius" : r * MM });
+    return qUnion(evaluateQuery(context, qCreatedBy(id, EntityType.BODY)));
+}
+
+// Sliding parts together by their outlines. Run with --entry gaps.
+export function gaps()
+{
+    // Bars, a wide plate under them and a tee: its nose must come up to the bars, over the plate.
+    var context = newContext();
+    var off = 0;
+    for (var close in [false, true])
+    {
+        context = newContext();
+        const bar = prism(context, newId() + "bar", rect(150, 40), 12, [], identityTransform());
+        const plate = prism(context, newId() + "plate", rect(230, 150), 12, [], identityTransform());
+        const tee = prism(context, newId() + "tee", [[100, 0], [140, 0], [140, 360], [100, 360], [100, 320], [0, 300], [0, 240], [100, 220]], 12, [], identityTransform());
+        var d = base([item(bar, 4), item(plate, 1), item(tee, 1)]);
+        d.closeGaps = close;
+        d = press(context, d);
+        nest(context, newId() + "n", d);
+        check(size(placed(context)) == 6 && getFeatureWarning(context, newId() + "n") == undefined, "bars and tee: all placed");
+        leastDistance(context, d, "bars and tee");
+        println("reach " ~ reach(context));
+        if (!close)
+            off = reach(context);
+    }
+    check(reach(context) < off - 20, "bars and tee: the gap closes");
+
+    // Many shapes at many distances: never closer, and the slide does use the outlines.
+    for (var mm in [0, 0.1, 1, 3.175, 7, 12.345678, 25])
+    {
+        var reaches = [];
+        for (var close in [false, true])
+        {
+            context = newContext();
+            const parts = scene(context);
+            const wheel = disc(context, newId() + "round", 45, 12);
+            drill(context, newId() + "dr", wheel, 4, [[10, 10], [-20, 5]]);
+            var d = base([item(parts[1], 2), item(parts[4], 4), item(wheel, 5), item(parts[3], 1)]);
+            d.distance = mm * MM;
+            d.closeGaps = close;
+            d = press(context, d);
+            check(size(d.placements) == 12, "gaps at " ~ mm ~ ": all placed");
+            nest(context, newId() + "n", d);
+            check(getFeatureWarning(context, newId() + "n") == undefined, "gaps at " ~ mm ~ ": no warning");
+            const least = leastDistance(context, d, "gaps at " ~ mm);
+            check(least < mm + 0.2, "gaps at " ~ mm ~ ": not wasted");
+            reaches = append(reaches, reach(context));
+            for (var p in d.placements)
+                if (p.x != floor(p.x) || p.y != floor(p.y))
+                    throw "FAILED: not whole micrometres";
+        }
+        println("distance " ~ mm ~ ": reach " ~ reaches[0] ~ " -> " ~ reaches[1]);
+        check(reaches[1] <= reaches[0] + 0.1, "gaps at " ~ mm ~ ": not longer than before");
+    }
+    return context;
+}
+
+// How long the button takes on a full job: 30 shaped parts with holes. Run with --entry speed.
+export function speed()
+{
+    const context = newContext();
+    var items = [];
+    for (var i = 0; i < 10; i += 1)
+    {
+        const k = 60 + 9 * i;
+        const tee = prism(context, newId() + ("tee" ~ i), [[40, 0], [40 + k, 0], [40 + k, 30], [70, 40], [70, 90 + i], [0, 90 + i], [0, 60], [40, 50]], 12, [], identityTransform());
+        drill(context, newId() + ("hole" ~ i), tee, 3, [[50, 10], [55, 70], [30, 75]]);
+        const wheel = disc(context, newId() + ("wheel" ~ i), 25 + 4 * i, 12);
+        drill(context, newId() + ("bore" ~ i), wheel, 5, [[0, 0], [15, 0]]);
+        items = concatenateArrays([items, [item(tee, 2), item(wheel, 1)]]);
+    }
+    var d = base(items);
+    d.closeGaps = true;
+    d = press(context, d);
+    check(size(d.placements) == 30, "speed: all placed");
+    nest(context, newId() + "n", d);
+    leastDistance(context, d, "speed");
+    check(getFeatureWarning(context, newId() + "n") == undefined, "speed: no warning");
+    println("reach " ~ reach(context));
+    return context;
+}
+
+// Special shapes while closing gaps. Run with --entry shapes.
+export function shapes()
+{
+    const ell = [[0, 0], [380, 0], [380, 100], [100, 100], [100, 380], [0, 380]];
+    // By rectangles these need two sheets, by outlines the squares fit in the ell's hollow.
+    var context = newContext();
+    var a = prism(context, newId() + "a", ell, 12, [], identityTransform());
+    var b = prism(context, newId() + "b", rect(250, 250), 12, [], identityTransform());
+    var d = base([item(a, 1), item(b, 1)]);
+    check(press(context, d).placements[1].sheet == 1, "shapes: two sheets by rectangles");
+    d.closeGaps = true;
+    d = press(context, d);
+    const interlocked = d;
+    nest(context, newId() + "n", d);
+    check(d.placements[0].sheet == 0 && d.placements[1].sheet == 0, "shapes: one sheet by outlines");
+    leastDistance(context, d, "shapes: in the hollow");
+
+    // The hollow is filled in later, in a box of the same size: the part that no longer fits is parked.
+    context = newContext();
+    a = prism(context, newId() + "a", rect(380, 380), 12, [], identityTransform());
+    b = prism(context, newId() + "b", rect(250, 250), 12, [], identityTransform());
+    d = interlocked;
+    d.items = [item(a, 1), item(b, 1)];
+    d.placements[0].placedPart = a;
+    d.placements[1].placedPart = b;
+    nest(context, newId() + "n", d);
+    check(getFeatureWarning(context, newId() + "n") != undefined, "shapes: a filled hollow warns");
+    check(evDistance(context, { "side0" : a, "side1" : b }).distance > 7 * MM - 0.001 * MM, "shapes: a filled hollow parks a part");
+    check(abs(boxOf(context, b).minCorner[2]) < 1e-6 * meter, "shapes: the parked part lies flat");
+
+    // A closed ring is not entered, however much room there is inside.
+    context = newContext();
+    a = prism(context, newId() + "a", rect(360, 360), 12, [[20, 20, 340, 340, 20]], identityTransform());
+    b = prism(context, newId() + "b", [[0, 0], [150, 0], [150, 20], [20, 20], [20, 150], [0, 150]], 12, [], identityTransform());
+    d = base([item(a, 1), item(b, 2)]);
+    d.closeGaps = true;
+    d = press(context, d);
+    nest(context, newId() + "n", d);
+    leastDistance(context, d, "shapes: ring");
+
+    // Grain stays while parts slide and refill.
+    context = newContext();
+    a = prism(context, newId() + "a", ell, 12, [], identityTransform());
+    b = prism(context, newId() + "b", rect(270, 40), 12, [], identityTransform());
+    d = base([item(a, 1), item(b, 4)]);
+    d.items[1].keepGrain = true;
+    d.items[1].grainEdge = shortEdge(context, b);
+    d.closeGaps = true;
+    d = press(context, d);
+    nest(context, newId() + "n", d);
+    for (var p in d.placements)
+        if (p.lock == 1 && p.angle != 0)
+            throw "FAILED: shapes: grain turned";
+    const bb = boxOf(context, b);
+    check((bb.maxCorner[0] - bb.minCorner[0]) < 41 * MM, "shapes: the grain stays");
+    leastDistance(context, d, "shapes: grain");
+
+    // Something reaches into the hollow that the ell's own edges do not show: a round finger, then a
+    // disc above it on a neck. Small squares must stay clear of both.
+    for (var kind in ["finger", "overhang"])
+    {
+        context = newContext();
+        a = prism(context, newId() + "a", ell, kind == "finger" ? 12 : 6, [], identityTransform());
+        if (kind == "finger")
+            fCylinder(context, newId() + "f", { "bottomCenter" : vector(50, 200, 6) * MM, "topCenter" : vector(330, 200, 6) * MM, "radius" : 6 * MM });
+        else
+        {
+            fCylinder(context, newId() + "f", { "bottomCenter" : vector(60, 60, 8) * MM, "topCenter" : vector(60, 60, 12) * MM, "radius" : 90 * MM });
+            fCylinder(context, newId() + "neck", { "bottomCenter" : vector(60, 60, 5) * MM, "topCenter" : vector(60, 60, 9) * MM, "radius" : 15 * MM });
+        }
+        opBoolean(context, newId() + "u", { "tools" : qUnion([a, qCreatedBy(newId() + "neck", EntityType.BODY), qCreatedBy(newId() + "f", EntityType.BODY)]), "operationType" : BooleanOperationType.UNION });
+        b = prism(context, newId() + "b", rect(50, 50), 12, [], identityTransform());
+        d = base([item(a, 1), item(b, 25)]);
+        d.height = 450 * MM;
+        d.closeGaps = true;
+        d = press(context, d);
+        nest(context, newId() + "n", d);
+        check(getFeatureWarning(context, newId() + "n") == undefined, "shapes: " ~ kind ~ ": no warning");
+        leastDistance(context, d, "shapes: " ~ kind);
+    }
+
+    // Sides that are not plain: chamfered and filleted edges, a head wider than its foot, a hole from the
+    // side, a disc with a round rim.
+    context = newContext();
+    var items = [];
+    for (var kind in ["chamfer", "fillet", "head", "side hole", "round rim", "wedge"])
+    {
+        var q = qNothing();
+        if (kind == "round rim")
+        {
+            q = disc(context, newId() + "rim", 40, 12);
+            opFillet(context, newId() + "rimf", { "entities" : qOwnedByBody(q, EntityType.EDGE), "radius" : 5.9 * MM });
+        }
+        else
+            q = prism(context, newId() + ("q" ~ kind), kind == "wedge" ? [[0, 0], [160, 0], [0, 90]] : [[0, 0], [120, 0], [120, 30], [45, 30], [30, 110], [0, 110]], kind == "head" ? 6 : 12, [], identityTransform());
+        var up = qNothing();
+        for (var f in evaluateQuery(context, qGeometry(qOwnedByBody(q, EntityType.FACE), GeometryType.PLANE)))
+            if (evPlane(context, { "face" : f }).normal[2] > 0.999)
+                up = f;
+        if (kind == "chamfer")
+            opChamfer(context, newId() + "ch", { "entities" : qAdjacent(up, AdjacencyType.EDGE, EntityType.EDGE), "chamferType" : ChamferType.EQUAL_OFFSETS, "width" : 3 * MM });
+        if (kind == "fillet")
+            opFillet(context, newId() + "fi", { "entities" : qAdjacent(up, AdjacencyType.EDGE, EntityType.EDGE), "radius" : 3 * MM });
+        if (kind == "head")
+        {
+            fCylinder(context, newId() + "hc", { "bottomCenter" : vector(40, 35, 6) * MM, "topCenter" : vector(40, 35, 12) * MM, "radius" : 44 * MM });
+            opBoolean(context, newId() + "hb", { "tools" : qUnion([q, qCreatedBy(newId() + "hc", EntityType.BODY)]), "operationType" : BooleanOperationType.UNION });
+        }
+        if (kind == "side hole")
+        {
+            fCylinder(context, newId() + "sc", { "bottomCenter" : vector(-10, 10, 6) * MM, "topCenter" : vector(40, 10, 6) * MM, "radius" : 2 * MM });
+            opBoolean(context, newId() + "sb", { "tools" : qCreatedBy(newId() + "sc", EntityType.BODY), "targets" : q, "operationType" : BooleanOperationType.SUBTRACTION });
+        }
+        items = append(items, item(q, 2));
+    }
+    d = base(items);
+    d.closeGaps = true;
+    d = press(context, d);
+    check(size(d.placements) == 12, "shapes: sides: all placed");
+    nest(context, newId() + "n", d);
+    check(getFeatureWarning(context, newId() + "n") == undefined, "shapes: sides: no warning");
+    leastDistance(context, d, "shapes: sides");
     return context;
 }
