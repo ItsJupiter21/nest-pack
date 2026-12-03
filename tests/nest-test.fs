@@ -1,0 +1,240 @@
+FeatureScript 3132;
+import(path : "onshape/std/common.fs", version : "3132.0");
+import(path : "../nest.fs", version : "local");
+
+// Local checks of the Nest feature (fsrun; see ../README.md). main() returns the laid-out model.
+
+const MM = millimeter;
+
+function check(ok is boolean, what is string)
+{
+    if (!ok)
+        throw "FAILED: " ~ what;
+    println("ok: " ~ what);
+}
+
+// A prism of the polygon (mm) with height t, then holes cut from the top: [x1, y1, x2, y2, depth].
+function prism(context is Context, id is Id, points is array, t is number, cuts is array, move is Transform) returns Query
+{
+    const sk = newSketchOnPlane(context, id + "sk", { "sketchPlane" : XY_PLANE });
+    skPolyline(sk, "p", { "points" : mapArray(append(points, points[0]), function(p) { return vector(p[0], p[1]) * MM; }) });
+    skSolve(sk);
+    opExtrude(context, id + "ex", { "entities" : qSketchRegion(id + "sk"), "direction" : vector(0, 0, 1), "endBound" : BoundingType.BLIND, "endDepth" : t * MM });
+    opDeleteBodies(context, id + "del", { "entities" : qCreatedBy(id + "sk", EntityType.BODY) });
+    const body = qUnion(evaluateQuery(context, qCreatedBy(id + "ex", EntityType.BODY)));
+    for (var i = 0; i < size(cuts); i += 1)
+    {
+        const c = cuts[i];
+        fCuboid(context, id + ("cut" ~ i), { "corner1" : vector(c[0], c[1], t - c[4]) * MM, "corner2" : vector(c[2], c[3], t + 1) * MM });
+        opBoolean(context, id + ("sub" ~ i), { "tools" : qCreatedBy(id + ("cut" ~ i), EntityType.BODY), "targets" : body, "operationType" : BooleanOperationType.SUBTRACTION });
+    }
+    opTransform(context, id + "move", { "bodies" : body, "transform" : move });
+    return body;
+}
+
+function rect(w is number, h is number) returns array
+{
+    return [[0, 0], [w, 0], [w, h], [0, h]];
+}
+
+function item(part is Query, copies is number) returns map
+{
+    return { "part" : part, "copies" : copies, "topFace" : qNothing(), "keepGrain" : false, "grainEdge" : qNothing() };
+}
+
+function base(items is array) returns map
+{
+    return { "items" : items, "width" : 600 * MM, "height" : 400 * MM, "margin" : 10 * MM, "tool" : 6 * MM, "gap" : 1 * MM,
+            "grain" : NestGrain.WIDTH, "corner" : qNothing(), "outlines" : true, "stock" : false, "nested" : false,
+            "nestedWidth" : 0, "nestedHeight" : 0, "nestedMargin" : 0, "nestedGap" : 0, "placements" : [] };
+}
+
+function press(context is Context, definition is map) returns map
+{
+    return nestEditLogic(context, newId() + "edit", definition, definition, false, {}, qNothing(), "nest");
+}
+
+function placed(context is Context) returns array
+{
+    return evaluateQuery(context, qHasAttribute("nestPlaced"));
+}
+
+function boxOf(context is Context, body is Query) returns Box3d
+{
+    return evBox3d(context, { "topology" : body, "tight" : true });
+}
+
+// Every placed part flat on z = 0, inside a sheet's margins, and at least the gap from the others.
+function checkLayout(context is Context, definition is map, yBase is number, what is string)
+{
+    const all = placed(context);
+    var boxes = [];
+    for (var b in all)
+    {
+        const bb = boxOf(context, b);
+        const x0 = bb.minCorner[0] / MM;
+        const x1 = bb.maxCorner[0] / MM;
+        if (x0 < 0 || bb.minCorner[1] / MM < yBase)
+            continue;           // parked, or another Nest's sheets
+        if (bb.minCorner[1] / MM > yBase + definition.height / MM)
+            continue;
+        const sheet = floor(x0 / (definition.width / MM * 1.1));
+        const left = sheet * definition.width / MM * 1.1;
+        check(abs(bb.minCorner[2] / MM) < 1e-4, what ~ ": lies on z = 0");
+        check(x0 > left + 10 - 2e-3 && x1 < left + definition.width / MM - 10 + 2e-3, what ~ ": inside the sheet in x");
+        check(bb.minCorner[1] / MM > yBase + 10 - 2e-3 && bb.maxCorner[1] / MM < yBase + definition.height / MM - 10 + 2e-3, what ~ ": inside the sheet in y");
+        boxes = append(boxes, bb);
+    }
+    for (var i = 0; i < size(boxes); i += 1)
+        for (var j = 0; j < i; j += 1)
+        {
+            const a = boxes[i];
+            const b = boxes[j];
+            const dx = max(a.minCorner[0] - b.maxCorner[0], b.minCorner[0] - a.maxCorner[0]) / MM;
+            const dy = max(a.minCorner[1] - b.maxCorner[1], b.minCorner[1] - a.maxCorner[1]) / MM;
+            if (max(dx, dy) < 7 - 5e-3)
+                throw "FAILED: " ~ what ~ ": gap " ~ max(dx, dy);
+        }
+    println("ok: " ~ what ~ ": " ~ size(boxes) ~ " boxes, gaps hold");
+}
+
+function shortEdge(context is Context, body is Query) returns Query
+{
+    for (var e in evaluateQuery(context, qOwnedByBody(body, EntityType.EDGE)))
+        if (abs(evAxis(context, { "axis" : e }).direction[1]) > 0.999)
+            return e;
+    throw "no edge";
+}
+
+function scene(context is Context) returns array
+{
+    const tilt = rotationAround(line(vector(3, 5, 7) * MM, normalize(vector(1, 2, 3))), 41 * degree);
+    return [
+            prism(context, newId() + "plate", rect(250, 120), 12, [], identityTransform()),
+            prism(context, newId() + "ell", [[0, 0], [180, 0], [180, 40], [40, 40], [40, 150], [0, 150]], 12, [], tilt),
+            prism(context, newId() + "ring", rect(160, 160), 12, [[30, 30, 130, 130, 20]], transform(vector(0, 0, 300) * MM)),
+            prism(context, newId() + "pocket", rect(140, 90), 12, [[20, 20, 120, 70, 5]], tilt * transform(vector(0, 400, 0) * MM)),
+            prism(context, newId() + "tri", [[0, 0], [90, 0], [20, 70]], 12, [], rotationAround(line(vector(0, 0, 0) * MM, vector(1, 0, 0)), 90 * degree))];
+}
+
+export function main()
+{
+    const context = newContext();
+    const parts = scene(context);
+    var definition = base([item(parts[0], 2), item(parts[1], 1), item(parts[2], 3), item(parts[3], 2), item(parts[4], 4)]);
+
+    // Before the button nothing moves.
+    const before = boxOf(context, parts[1]).minCorner;
+    nest(context, newId() + "idle", definition);
+    check(tolerantEquals(before, boxOf(context, parts[1]).minCorner), "nothing moves before Nest is pressed");
+
+    definition = press(context, definition);
+    check(definition.nested && size(definition.placements) == 12, "12 parts placed by the button");
+    definition.stock = true;
+    nest(context, newId() + "nest", definition);
+    check(size(placed(context)) == 12, "copies made");
+    checkLayout(context, definition, 0, "first nest");
+
+    // The pocket faces up: its floor and the rim around it both look up, only the base looks down.
+    var ups = 0;
+    var downs = 0;
+    for (var f in evaluateQuery(context, qGeometry(qOwnedByBody(parts[3], EntityType.FACE), GeometryType.PLANE)))
+    {
+        const z = evPlane(context, { "face" : f }).normal[2];
+        ups += z > 0.999 ? 1 : 0;
+        downs += z < -0.999 ? 1 : 0;
+    }
+    check(ups == 2 && downs == 1, "pocket faces up");
+
+    // Picking the pocket's rim side as the top gives the same; picking the base turns it over.
+    const c2 = newContext();
+    const q = prism(c2, newId() + "pocket", rect(140, 90), 12, [[20, 20, 120, 70, 5]], identityTransform());
+    var d2 = base([item(q, 1)]);
+    for (var f in evaluateQuery(c2, qOwnedByBody(q, EntityType.FACE)))
+        if (evPlane(c2, { "face" : f }).normal[2] < -0.999)
+            d2.items[0].topFace = f;
+    nest(c2, newId() + "n", press(c2, d2));
+    ups = 0;
+    for (var f in evaluateQuery(c2, qOwnedByBody(q, EntityType.FACE)))
+        ups += evPlane(c2, { "face" : f }).normal[2] > 0.999 ? 1 : 0;
+    check(ups == 1, "a picked top face ends up on top");
+    return context;
+}
+
+// A second test set, run with --entry changes.
+export function changes()
+{
+    var definition = {};
+    // Same layout, but a part has grown, one has shrunk and a new one is picked.
+    {
+        const context = newContext();
+        const parts = scene(context);
+        definition = press(context, base([item(parts[0], 2), item(parts[1], 1), item(parts[2], 3)]));
+    }
+    const context = newContext();
+    const grown = prism(context, newId() + "plate", rect(251, 120), 12, [], identityTransform());
+    const same = prism(context, newId() + "ell", [[0, 0], [180, 0], [180, 40], [40, 40], [40, 150], [0, 150]], 12, [], identityTransform());
+    const smaller = prism(context, newId() + "ring", rect(150, 150), 12, [[30, 30, 120, 120, 20]], identityTransform());
+    const extra = prism(context, newId() + "extra", rect(50, 50), 12, [], identityTransform());
+    for (var i = 0; i < size(definition.placements); i += 1)
+    {
+        const key = definition.placements[i].h;
+        definition.placements[i].part = key == 120000 ? grown : (key == 160000 ? smaller : same);
+    }
+    definition.items = [item(smaller, 3), item(grown, 2), item(same, 1), item(extra, 1)];
+    nest(context, newId() + "nest", definition);
+    checkLayout(context, definition, 0, "after a change");
+    const w = boxOf(context, grown).maxCorner[0];
+    check(w < 0 * MM, "a grown part is parked");
+    check(boxOf(context, extra).maxCorner[0] < 0 * MM, "a new part is parked");
+    check(boxOf(context, smaller).minCorner[0] > 0 * MM, "a smaller part keeps its slot");
+
+    // Order independence, grain and errors.
+    const c2 = newContext();
+    const a = prism(c2, newId() + "a", rect(200, 60), 5, [], identityTransform());
+    const b = prism(c2, newId() + "b", rect(100, 60), 5, [], identityTransform());
+    var d = base([item(a, 3), item(b, 2)]);
+    d.items[0].keepGrain = true;
+    d.items[0].grainEdge = shortEdge(c2, a);
+    d.grain = NestGrain.WIDTH;
+    d = press(c2, d);
+    nest(c2, newId() + "n", d);
+    const bb = boxOf(c2, a);
+    check(abs((bb.maxCorner[0] - bb.minCorner[0]) / MM - 60) < 1e-3, "grain edge runs along the sheet width");
+    checkLayout(c2, d, 0, "grain");
+    // With the grain the other way the same part turns; on a sheet it only fits turned, it stays off.
+    const pieces = [{ "index" : 0, "w" : 60, "h" : 200, "lock" : 1 }];
+    check(nestPack(pieces, 100, 250, 0).placed[0].turned == false, "grain along the width: not turned");
+    check(nestPack(pieces, 250, 100, 0).missing == 1, "grain along the width: never turned to fit");
+    check(nestPack([mergeMaps(pieces[0], { "lock" : 2 })], 250, 100, 0).placed[0].turned, "grain along the height: turned");
+    check(nestPack([mergeMaps(pieces[0], { "lock" : 2 })], 100, 250, 0).missing == 1, "grain along the height: never left unturned");
+
+    const c3 = newContext();
+    const e = prism(c3, newId() + "e", rect(200, 60), 5, [], identityTransform());
+    const f = prism(c3, newId() + "f", rect(100, 60), 6, [], identityTransform());
+    var failed = false;
+    try silent
+    {
+        nest(c3, newId() + "n", press(c3, base([item(e, 1), item(f, 1)])));
+    }
+    catch
+    {
+        failed = true;
+    }
+    check(failed || featureHasError(c3, newId() + "n"), "different thicknesses are refused");
+
+    // Two Nests stack; a too-big part is parked; many sheets do not clash.
+    const c4 = newContext();
+    const g = prism(c4, newId() + "g", rect(500, 300), 5, [], identityTransform());
+    const big = prism(c4, newId() + "big", rect(900, 300), 5, [], identityTransform());
+    var d4 = press(c4, base([item(g, 14), item(big, 1)]));
+    check(size(d4.placements) == 14 && d4.placements[13].sheet == 13, "14 sheets, big part left out");
+    nest(c4, newId() + "n", d4);
+    check(!featureHasError(c4, newId() + "n") && boxOf(c4, big).maxCorner[0] < 0 * MM, "a too-big part is parked");
+    const h = prism(c4, newId() + "h", rect(80, 40), 3, [], identityTransform());
+    var d5 = press(c4, base([item(h, 5)]));
+    nest(c4, newId() + "n2", d5);
+    check(boxOf(c4, h).minCorner[1] / MM > 440, "the second Nest starts above the first");
+    checkLayout(c4, d5, 440, "second nest");
+    return c4;
+}
