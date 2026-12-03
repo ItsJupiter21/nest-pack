@@ -29,9 +29,10 @@ export enum NestPick
 }
 
 const NEST_THICKNESS = { (meter) : [0.00001, 0.006, 5], (millimeter) : 6, (inch) : 0.25 } as LengthBoundSpec;
-const NEST_SHEET_WIDTH = { (meter) : [0.001, 0.6, 50], (millimeter) : 600, (inch) : 24 } as LengthBoundSpec;
-const NEST_SHEET_HEIGHT = { (meter) : [0.001, 0.4, 50], (millimeter) : 400, (inch) : 16 } as LengthBoundSpec;
-const NEST_DISTANCE = { (meter) : [0, 0.007, 5], (millimeter) : 7, (inch) : 0.28 } as LengthBoundSpec;
+// The defaults fit the CNC router: 1000 mm of travel along X and 600 mm along Y.
+const NEST_SHEET_WIDTH = { (meter) : [0.001, 1, 50], (millimeter) : 1000, (inch) : 39 } as LengthBoundSpec;
+const NEST_SHEET_HEIGHT = { (meter) : [0.001, 0.6, 50], (millimeter) : 600, (inch) : 23.5 } as LengthBoundSpec;
+const NEST_DISTANCE = { (meter) : [0, 0.01, 5], (millimeter) : 10, (inch) : 0.4 } as LengthBoundSpec;
 const NEST_MARGIN = { (meter) : [0, 0.01, 5], (millimeter) : 10, (inch) : 0.4 } as LengthBoundSpec;
 const NEST_COPIES = { (unitless) : [1, 1, 500] } as IntegerBoundSpec;
 const NEST_INT = { (unitless) : [-1e9, 0, 1e9] } as IntegerBoundSpec;
@@ -1311,7 +1312,7 @@ annotation { "Feature Type Name" : "Nest",
 export const nest = defineFeature(function(context is Context, id is Id, definition is map)
     precondition
     {
-        annotation { "Name" : "Choose parts by", "UIHint" : [UIHint.REMEMBER_PREVIOUS_VALUE, UIHint.SHOW_LABEL] }
+        annotation { "Name" : "Choose parts by", "Default" : NestPick.THICKNESS, "UIHint" : [UIHint.REMEMBER_PREVIOUS_VALUE, UIHint.SHOW_LABEL] }
         definition.pick is NestPick;
 
         if (definition.pick == NestPick.THICKNESS)
@@ -1365,7 +1366,7 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         annotation { "Name" : "Sheet edge margin", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE }
         isLength(definition.margin, NEST_MARGIN);
 
-        annotation { "Name" : "Sheet grain", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE }
+        annotation { "Name" : "Sheet grain", "UIHint" : [UIHint.REMEMBER_PREVIOUS_VALUE, UIHint.SHOW_LABEL] }
         definition.grain is NestGrain;
 
         annotation { "Name" : "Sheet corner (default: part studio origin, or above the last Nest)", "Filter" : BodyType.MATE_CONNECTOR, "MaxNumberOfPicks" : 1 }
