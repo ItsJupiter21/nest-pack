@@ -1,0 +1,85 @@
+% One-page sheet for the Nest feature. Build: lualatex nest.tex
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=17mm,top=14mm,bottom=12mm]{geometry}
+\usepackage{fontspec,xcolor,tikz,tabularx,enumitem,titlesec,booktabs}
+\setmainfont{Open Sans}
+\definecolor{accent}{HTML}{1F5FA8}
+\definecolor{parta}{HTML}{5B8FD6}
+\definecolor{partb}{HTML}{E08A3C}
+\definecolor{sheet}{HTML}{F1E6D3}
+\setlength{\parindent}{0pt}
+\pagestyle{empty}
+\titleformat{\section}{\color{accent}\bfseries\large}{}{0pt}{}
+\titlespacing{\section}{0pt}{13pt}{5pt}
+\setlist{nosep,leftmargin=6mm,itemsep=4pt}
+\hyphenpenalty=10000
+\newcommand{\ui}[1]{\textbf{#1}}
+% The side plate, low corner at the origin (mm), and its holes; #1 = colour, #2 = radius of the big hole
+\newcommand{\plate}[2]{%
+  \draw[fill=#1,draw=black!70,line width=.4pt,even odd rule]
+    (0,0) -- (594.216,0) arc[start angle=-90,end angle=60,radius=24.2875]
+    -- (404.633,161.788) arc[start angle=60,end angle=90,radius=32]
+    -- (222.2,166.075) arc[start angle=270,end angle=180,radius=50]
+    -- (172.2,300.8875) -- (0,300.8875) -- cycle
+    (108.2,141.7875) circle[radius=#2] (285.7,141.7875) circle[radius=14.2875]
+    (390.7,141.7875) circle[radius=14.2875] (503.283,76.7875) circle[radius=14.2875]
+    (594.216,24.2875) circle[radius=14.2875];}
+\newcommand{\board}{\draw[fill=sheet,draw=black!60] (0,0) rectangle (1000,600);}
+\begin{document}
+{\color{accent}\fontsize{28}{30}\selectfont\bfseries Nest}\quad
+{\large An Onshape feature that lays flat parts on sheets, ready for CAM}
+
+\vspace{2pt}{\color{accent}\rule{\linewidth}{1.2pt}}
+
+\vspace{4pt}
+Nest moves your parts onto sheets of material. It fits them together by their real shape, so one part can sit in the
+hollow of another. The parts stay normal Onshape parts, so you can cut them with Onshape CAM.
+
+\vspace{8pt}
+\begin{center}
+\begin{tikzpicture}[x=.0052cm,y=.0052cm]
+  \begin{scope}\board\begin{scope}[shift={(9,9)}]\plate{parta}{32}\end{scope}\end{scope}
+  \begin{scope}[shift={(1060,0)}]\board\begin{scope}[shift={(9,9)}]\plate{partb}{14.2875}\end{scope}\end{scope}
+  \begin{scope}[shift={(2260,0)}]\board\begin{scope}[shift={(9,9)}]\plate{parta}{32}\end{scope}
+    \begin{scope}[shift={(871.616,309.888)},rotate=180]\plate{partb}{14.2875}\end{scope}\end{scope}
+  \node[anchor=north] at (1030,-20) {\ui{Fit by outline off:} 2 sheets};
+  \node[anchor=north] at (2760,-20) {\ui{Fit by outline on:} 1 sheet};
+\end{tikzpicture}
+\end{center}
+
+\section{How to use it}
+\begin{enumerate}
+  \item Make a new Part Studio and \ui{derive} your parts into it. Nest moves parts, so keep your design separate.
+  \item Add \ui{Nest}. Pick parts, or choose \ui{All with the thickness} and type a thickness.
+  \item Set the sheet size and the \ui{Distance between parts}.
+  \item Press the \ui{Nest} button. The parts move onto the sheets.
+  \item Use this Part Studio in CAM. Turn on \ui{Sheet solids} if you need stock.
+\end{enumerate}
+
+\section{Settings}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabularx}{\linewidth}{@{}>{\bfseries\raggedright\arraybackslash}p{52mm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Choose parts by & Pick parts, or take all parts of one thickness (\ui{Leave out} skips some).\\
+Parts & Copies, top face and grain direction, set for each part.\\
+Distance between parts & The smallest gap between parts. Use your tool diameter plus a little.\\
+Fit by outline & On: uses the real shape. Off: uses rectangles, which is faster.\\
+Sheet width and height & The size of your material.\\
+Sheet edge margin & The border of the sheet that stays empty.\\
+Sheet grain & The direction of the material's grain (for example in wood).\\
+Sheet corner & Where the first sheet goes. You can leave this empty.\\
+Sheet outlines & Draws each sheet as a sketch.\\
+Sheet solids & Makes each sheet a see-through solid, to use as CAM stock.\\
+\bottomrule
+\end{tabularx}
+
+\section{Good to know}
+\begin{itemize}
+  \item \textbf{The layout stays put.} If you change a part, press \ui{Nest} again.
+  \item \textbf{A part left of the sheets} doesn't fit, or has changed. The warning tells you which.
+  \item \textbf{One thickness per Nest.} Add a second Nest for another thickness.
+  \item \textbf{Pockets face up.} The largest flat face goes down. Pick a top face to change this.
+  \item \textbf{Parts turn in steps of 90°} and don't go inside holes.
+  \item \textbf{Too slow?} Turn off \ui{Fit by outline}.
+\end{itemize}
+\end{document}
