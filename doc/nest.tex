@@ -1,6 +1,6 @@
 % One-page sheet for the Nest feature. Build: lualatex nest.tex
-\documentclass[11pt,a4paper]{article}
-\usepackage[margin=17mm,top=14mm,bottom=12mm]{geometry}
+\documentclass[11pt]{article}
+\usepackage[paperwidth=210mm,paperheight=148mm,margin=17mm,top=12mm,bottom=10mm]{geometry}
 \usepackage{fontspec,xcolor,tikz,tabularx,enumitem,titlesec,booktabs}
 \setmainfont{Open Sans}
 \definecolor{accent}{HTML}{1F5FA8}
@@ -32,10 +32,6 @@
 \vspace{2pt}{\color{accent}\rule{\linewidth}{1.2pt}}
 
 \vspace{4pt}
-Nest moves your parts onto sheets of material. It fits them together by their real shape, so one part can sit in the
-hollow of another. The parts stay normal Onshape parts, so you can cut them with Onshape CAM.
-
-\vspace{8pt}
 \begin{center}
 \begin{tikzpicture}[x=.0052cm,y=.0052cm]
   \begin{scope}\board\begin{scope}[shift={(9,9)}]\plate{parta}{32}\end{scope}\end{scope}
@@ -47,39 +43,20 @@ hollow of another. The parts stay normal Onshape parts, so you can cut them with
 \end{tikzpicture}
 \end{center}
 
-\section{How to use it}
+\vspace{6pt}
 \begin{enumerate}
-  \item Make a new Part Studio and \ui{derive} your parts into it. Nest moves parts, so keep your design separate.
-  \item Add \ui{Nest}. Pick parts, or choose \ui{All with the thickness} and type a thickness.
-  \item Set the sheet size and the \ui{Distance between parts}.
-  \item Press the \ui{Nest} button. The parts move onto the sheets.
-  \item Use this Part Studio in CAM. Turn on \ui{Sheet solids} if you need stock.
+  \item \ui{Derive} your parts into a new Part Studio.
+  \item Add \ui{Nest}, pick parts or a thickness, set the sheet and the distance, press \ui{Nest}.
+  \item Use that Part Studio in CAM.
 \end{enumerate}
 
-\section{Settings}
-\renewcommand{\arraystretch}{1.3}
-\begin{tabularx}{\linewidth}{@{}>{\bfseries\raggedright\arraybackslash}p{52mm}>{\raggedright\arraybackslash}X@{}}
-\toprule
-Choose parts by & Pick parts, or take all parts of one thickness (\ui{Leave out} skips some).\\
-Parts & Copies, top face and grain direction, set for each part.\\
-Distance between parts & The smallest gap between parts. Use your tool diameter plus a little.\\
-Fit by outline & On: uses the real shape. Off: uses rectangles, which is faster.\\
-Sheet width and height & The size of your material.\\
-Sheet edge margin & The border of the sheet that stays empty.\\
-Sheet grain & The direction of the material's grain (for example in wood).\\
-Sheet corner & Where the first sheet goes. You can leave this empty.\\
-Sheet outlines & Draws each sheet as a sketch.\\
-Sheet solids & Makes each sheet a see-through solid, to use as CAM stock.\\
-\bottomrule
-\end{tabularx}
-
-\section{Good to know}
+\vspace{8pt}
 \begin{itemize}
-  \item \textbf{The layout stays put.} If you change a part, press \ui{Nest} again.
-  \item \textbf{A part left of the sheets} doesn't fit, or has changed. The warning tells you which.
-  \item \textbf{One thickness per Nest.} Add a second Nest for another thickness.
-  \item \textbf{Pockets face up.} The largest flat face goes down. Pick a top face to change this.
-  \item \textbf{Parts turn in steps of 90°} and don't go inside holes.
-  \item \textbf{Too slow?} Turn off \ui{Fit by outline}.
+  \item Changed a part? Press \ui{Nest} again. Until then nothing moves, unless a part no longer fits.
+  \item Parts that don't fit end up left of the sheets.
+  \item One thickness per Nest. Add another Nest for the next.
+  \item Largest flat face goes down. Pick a top face to flip a part.
+  \item Parts turn by 90° only and don't go inside holes.
+  \item Too slow? Turn off \ui{Fit by outline}.
 \end{itemize}
 \end{document}
