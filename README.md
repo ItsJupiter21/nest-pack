@@ -59,4 +59,4 @@ remembered values are only checked in Onshape (list below).
 9. All with the thickness: the right parts move; change the thickness in the dialog (nests again); close, reopen and
    rebuild: nothing moves (the stored rows hold parts found by the feature, not picked by hand).
 10. Fit by outline: side plates lie in each other's hollows; no warning may show right after pressing Nest; how long the
-    button takes with 30 parts (here 3 s more than without it; 120 parts: 7 s more), and the rebuild time (interlocked pairs are measured).
+    button takes with 30 parts (here 3 s more than without it; 120 parts: 7 s more), and the rebuild time (interlocked pairs are measured), 1 s here for 30 parts.
