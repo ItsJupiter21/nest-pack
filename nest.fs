@@ -39,7 +39,6 @@ const NEST_INT = { (unitless) : [-1e9, 0, 1e9] } as IntegerBoundSpec;
 const NEST_TOLERANCE = 2;                 // micrometres
 const NEST_SAME_THICKNESS = 10;           // micrometres
 const NEST_SAG = 60;                      // micrometres a curve may bulge past its straight pieces
-const NEST_REFILL = 1200;                 // how many positions to try in the space that opened up, about
 const NEST_VARIABLE = "nestNextY";        // where the next Nest feature's sheets start
 const NEST_ATTRIBUTE = "nestPlaced";
 const NEST_SHEET_ATTRIBUTE = "nestSheet";
@@ -419,7 +418,7 @@ export function nestPack(rects is array, width is number, height is number, gap 
     return best;
 }
 
-// ---- closing gaps: sliding the packed parts together by their outlines ----
+// ---- outlines, and sliding parts together by them ----
 //
 // An outline is the part's edges seen from above, as straight pieces in the part's flat frame
 // (micrometres). Each piece has a pad: how far the real edge may bulge past it. Two pieces must stay the
@@ -655,25 +654,45 @@ function nestGroupInside(g is map, loop is array) returns boolean
     return inside;
 }
 
-// An outline prepared for sliding along one axis, for a part turned by 0 or 90 degrees. In pieces and
+// Pieces after a number of quarter turns, with the box's low corner still at the origin.
+function nestTurned(pieces is array, flat is map, turn is number) returns array
+{
+    if (turn == 0)
+        return pieces;
+    const w = flat.w;
+    const h = flat.h;
+    var turned = [];
+    for (var p in pieces)
+    {
+        if (turn == 1)
+            turned = append(turned, [h - p[1], p[0], h - p[3], p[2], p[4]]);
+        else if (turn == 2)
+            turned = append(turned, [w - p[0], h - p[1], w - p[2], h - p[3], p[4]]);
+        else
+            turned = append(turned, [p[1], w - p[0], p[3], w - p[2], p[4]]);
+    }
+    return turned;
+}
+
+// An outline prepared for sliding along one axis, for a part turned by "turn" quarter turns. In pieces and
 // points "a" runs along the slide and "c" across it: pieces [cLow, cHigh, aLow, aHigh, pad, length, highest
 // a, lowest a] sorted by cLow, points [c, a, pad] sorted by c. Only the side that can touch is kept: facing
 // down the slide for the part that moves ("front"), up for the one that stays ("back").
-function nestProfile(outline is map, flat is map, turned is boolean, axis is number) returns map
+function nestProfile(outline is map, flat is map, turn is number, axis is number) returns map
 {
+    const turned = nestTurned(outline.pieces, flat, turn);
     var sides = [];
     for (var front in [true, false])
     {
         var pieces = [];
         var known = {};
         var points = [];
-        for (var p in outline.pieces)
+        for (var p in turned)
         {
-            const u = turned ? [flat.h - p[1], p[0], flat.h - p[3], p[2]] : p;
-            const a1 = axis == 0 ? u[0] : u[1];
-            const c1 = axis == 0 ? u[1] : u[0];
-            const a2 = axis == 0 ? u[2] : u[3];
-            const c2 = axis == 0 ? u[3] : u[2];
+            const a1 = axis == 0 ? p[0] : p[1];
+            const c1 = axis == 0 ? p[1] : p[0];
+            const a2 = axis == 0 ? p[2] : p[3];
+            const c2 = axis == 0 ? p[3] : p[2];
             if (outline.loop)
             {
                 // Counterclockwise, the outside lies to the right of a piece.
@@ -804,13 +823,13 @@ function nestFree(state is map, i is number, axis is number) returns number
     // The closest first, as they tend to decide.
     near = sort(near, function(a, b) { return a.bare - b.bare; });
     var free = me.at[axis];
-    const mover = { "profile" : state.profiles[me.key ~ "/" ~ me.turned ~ "/" ~ axis], "a" : me.at[axis], "c" : me.at[across] };
+    const mover = { "profile" : state.profiles[me.key ~ "/" ~ me.turn ~ "/" ~ axis], "a" : me.at[axis], "c" : me.at[across] };
     for (var n in near)
     {
         if (free < 1 || n.bare >= free)
             break;
         const other = state.parts[n.j];
-        free = nestSlide(mover, { "profile" : state.profiles[other.key ~ "/" ~ other.turned ~ "/" ~ axis],
+        free = nestSlide(mover, { "profile" : state.profiles[other.key ~ "/" ~ other.turn ~ "/" ~ axis],
                     "a" : other.at[axis], "c" : other.at[across] }, state.gap, free);
     }
     return floor(free);
@@ -842,126 +861,348 @@ function nestSettle(state is map) returns map
     return state;
 }
 
-// Part i moved to where it reaches least far right on a sheet, coming in from the right at the heights where
-// it lines up with the parts there. Undefined when that is not below "limit".
-function nestRefill(state is map, i is number, sheet is number, limit is number)
+// Slides packed parts together by their outlines. Parts are { key, sheet, x, y, w, h (as lying), turn };
+// outlines are looked up by key: { outline, flat }. Returns the parts with new x and y.
+export function nestCloseGaps(parts is array, outlines is map, gap is number) returns array
 {
-    const start = state.parts[i];
-    var best = undefined;
-    state.parts[i].sheet = sheet;
-    for (var turned in [false, true])
+    var state = { "parts" : [], "profiles" : {}, "gap" : gap };
+    for (var part in parts)
     {
-        if ((start.lock == 1 && turned) || (start.lock == 2 && !turned))
-            continue;
-        const dims = turned == start.turned ? start.dims : [start.dims[1], start.dims[0]];
-        if (dims[0] >= limit || dims[0] > state.width || dims[1] > state.height)
-            continue;
-        state.parts[i].dims = dims;
-        state.parts[i].turned = turned;
-        var heights = {};
-        heights[0] = true;
-        heights[state.height - dims[1]] = true;
-        for (var j = 0; j < size(state.parts); j += 1)
+        for (var axis in [0, 1])
         {
-            const other = state.parts[j];
-            if (j == i || other.sheet != sheet)
+            const k = part.key ~ "/" ~ part.turn ~ "/" ~ axis;
+            if (state.profiles[k] == undefined)
+                state.profiles[k] = nestProfile(outlines[part.key].outline, outlines[part.key].flat, part.turn, axis);
+        }
+        state.parts = append(state.parts, { "key" : part.key, "sheet" : part.sheet, "at" : [part.x, part.y], "dims" : [part.w, part.h],
+                    "turn" : part.turn, "pad" : outlines[part.key].outline.pad });
+    }
+    state = nestSettle(state);
+    var result = parts;
+    for (var i = 0; i < size(parts); i += 1)
+    {
+        result[i].x = state.parts[i].at[0];
+        result[i].y = state.parts[i].at[1];
+    }
+    return result;
+}
+
+// ---- packing by outline ----
+//
+// The sheet is cut into horizontal strips. A part covers stretches of each strip, so its hollows stay free.
+// A part is tried with every quarter turn at every strip, as far left as it goes. Strips are rounded
+// outwards; sliding the parts together afterwards takes that rounding out again.
+
+// Adds [low, high] to a sorted list of separate stretches, joining the ones it overlaps.
+function nestAdd(list is array, low is number, high is number) returns array
+{
+    const n = size(list);
+    if (n == 0 || low > list[n - 1][1])
+        return append(list, [low, high]);
+    var joined = [];
+    var i = 0;
+    while (i < n && list[i][1] < low)
+    {
+        joined = append(joined, list[i]);
+        i += 1;
+    }
+    while (i < n && list[i][0] <= high)
+    {
+        low = min(low, list[i][0]);
+        high = max(high, list[i][1]);
+        i += 1;
+    }
+    joined = append(joined, [low, high]);
+    while (i < n)
+    {
+        joined = append(joined, list[i]);
+        i += 1;
+    }
+    return joined;
+}
+
+// The stretches a part covers in each strip, with its low corner at the bottom of the first strip.
+function nestStrips(outline is map, flat is map, turn is number, strip is number) returns array
+{
+    const h = turn % 2 == 0 ? flat.h : flat.w;
+    const n = ceil(h / strip - 1e-9);
+    var strips = makeArray(n, []);
+    var crossings = makeArray(n, []);       // of the line halfway up each strip
+    for (var p in nestTurned(outline.pieces, flat, turn))
+    {
+        const up = p[1] <= p[3];
+        const y0 = up ? p[1] : p[3];
+        const y1 = up ? p[3] : p[1];
+        const x0 = up ? p[0] : p[2];
+        const x1 = up ? p[2] : p[0];
+        const slope = y1 - y0 < 1e-6 ? 0 : (x1 - x0) / (y1 - y0);
+        const last = min(n - 1, floor(y1 / strip));
+        for (var i = max(0, min(n - 1, floor(y0 / strip))); i <= last; i += 1)
+        {
+            const a = slope == 0 ? x0 : x0 + slope * max(0, i * strip - y0);
+            const b = slope == 0 ? x1 : x0 + slope * (min(y1, (i + 1) * strip) - y0);
+            strips[i] = nestAdd(strips[i], min(a, b), max(a, b));
+            const middle = (i + 0.5) * strip;
+            if (y0 <= middle && middle < y1)
+                crossings[i] = append(crossings[i], x0 + slope * (middle - y0));
+        }
+    }
+    for (var i = 0; i < n; i += 1)
+    {
+        if (outline.loop)
+        {
+            // The inside, between the first and second crossing and so on.
+            const across = size(crossings[i]) == 2 ?
+                [min(crossings[i][0], crossings[i][1]), max(crossings[i][0], crossings[i][1])] :
+                sort(crossings[i], function(a, b) { return a - b; });
+            for (var c = 0; c + 1 < size(across); c += 2)
+                strips[i] = nestAdd(strips[i], across[c], across[c + 1]);
+        }
+        else if (size(strips[i]) > 0)
+        {
+            var low = strips[i][0][0];
+            var high = strips[i][0][1];
+            for (var s in strips[i])
+            {
+                low = min(low, s[0]);
+                high = max(high, s[1]);
+            }
+            strips[i] = [[low, high]];
+        }
+    }
+    return strips;
+}
+
+// Strips grown by the gap on all sides: { strips, extra }, with "extra" more strips below and above.
+function nestGrow(strips is array, strip is number, gap is number) returns map
+{
+    const extra = ceil(gap / strip);
+    const n = size(strips);
+    var grown = [];
+    for (var i = -extra; i < n + extra; i += 1)
+    {
+        var all = [];
+        for (var d = -extra; d <= extra; d += 1)
+        {
+            if (i + d < 0 || i + d >= n)
                 continue;
-            const apart = ceil(state.gap + start.pad + other.pad);
-            for (var y in [other.at[1] + other.dims[1] + apart, other.at[1] - dims[1] - apart])
-                if (y >= 0 && y + dims[1] <= state.height)
-                    heights[y] = true;
+            const apart = max(0, abs(d) - 1) * strip;
+            if (apart >= gap)
+                continue;
+            const side = sqrt(gap * gap - apart * apart);
+            for (var s in strips[i + d])
+                all = nestAdd(all, s[0] - side, s[1] + side);
         }
-        for (var y, known in heights)
+        grown = append(grown, all);
+    }
+    return { "strips" : grown, "extra" : extra };
+}
+
+// The spot with the lowest cost for one shape on a sheet: { x, row, cost }, or undefined when nothing is
+// below "limit". The cost is the part's right end, or the middle of its length when "centred".
+export function nestSeat(taken is array, shape is map, width is number, height is number, strip is number, centred is boolean, limit)
+{
+    const last = floor((height - shape.h) / strip + 1e-9);
+    const weight = shape.w * (centred ? 0.5 : 1);
+    const grown = shape.grown.strips;
+    const n = size(grown);
+    const rows = size(taken);
+    const step = shape.step;
+    var best = undefined;
+    var most = width - shape.w + 1;     // it must lie left of this
+    if (limit != undefined)
+        most = min(most, limit - weight);
+    var k = 0;
+    for (var row = 0; row <= last && most > 0; row += 1)
+    {
+        const first = row - shape.grown.extra;
+        var x = 0;
+        var clean = 0;
+        // Strips are visited in big steps, starting where the last row got stuck: that meets what is in the way sooner.
+        while (clean < n)
         {
-            // Clear of everything on the sheet, then left, down and left.
-            state.parts[i].at = [2 * (state.width + start.dims[0] + start.dims[1] + state.gap), y];
-            state.parts[i].at[0] -= nestFree(state, i, 0);
-            if (state.parts[i].at[0] + dims[0] > min(limit - 100, state.width) + dims[0])
-                continue;       // sliding down cannot help enough
-            state.parts[i].at[1] -= nestFree(state, i, 1);
-            state.parts[i].at[0] -= nestFree(state, i, 0);
-            const reach = state.parts[i].at[0] + dims[0];
-            if (reach <= state.width && reach < limit - 100 && (best == undefined || reach < best.at[0] + best.dims[0]))
-                best = state.parts[i];
+            const at = first + k;
+            var hit = false;
+            if (at >= 0 && at < rows && taken[at] != [])
+            {
+                const here = taken[at];
+                for (var s in grown[k])
+                    for (var t in here)
+                    {
+                        if (x + s[1] <= t[0] + 1e-3)
+                            break;          // the rest lies further right
+                        if (x + s[0] < t[1] - 1e-3)     // a rounding error must not push for ever
+                        {
+                            x = ceil(t[1] - s[0]);
+                            hit = true;
+                        }
+                    }
+                if (x >= most)
+                    break;
+            }
+            if (hit)
+                clean = 0;
+            else
+            {
+                clean += 1;
+                k = (k + step) % n;
+            }
         }
+        if (clean < n || x >= most)
+            continue;
+        best = { "x" : x, "row" : row, "cost" : x + weight };
+        most = x;
     }
     return best;
 }
 
-function nestReachOf(part is map) returns number
+// Packs rects by outline in the given order, like nestPackOrder.
+function nestOutlineOrder(rects is array, shapes is map, width is number, height is number, strip is number, centred is boolean) returns map
 {
-    return part.at[0] + part.dims[0];
+    const empty = makeArray(ceil(height / strip), []);
+    var sheets = [];
+    var placed = [];
+    var missing = 0;
+    for (var rect in rects)
+    {
+        var found = undefined;
+        var at = 0;
+        for (var s = 0; s <= size(sheets) && found == undefined; s += 1)
+        {
+            at = s;
+            var cost = undefined;
+            for (var shape in shapes[rect.key])
+            {
+                if (shape.w > width || shape.h > height)
+                    continue;
+                const seat = nestSeat(s == size(sheets) ? empty : sheets[s], shape, width, height, strip, centred, cost);
+                if (seat != undefined && (cost == undefined || seat.cost < cost))
+                {
+                    cost = seat.cost;
+                    found = mergeMaps(seat, { "shape" : shape });
+                }
+            }
+        }
+        if (found == undefined)
+        {
+            missing += 1;
+            continue;
+        }
+        if (at == size(sheets))
+            sheets = append(sheets, empty);
+        for (var i = 0; i < size(found.shape.strips); i += 1)
+        {
+            var row = sheets[at][found.row + i];
+            for (var s in found.shape.strips[i])
+                row = nestAdd(row, found.x + s[0], found.x + s[1]);
+            sheets[at][found.row + i] = row;
+        }
+        placed = append(placed, mergeMaps(rect, { "sheet" : at, "x" : found.x, "y" : floor(found.row * strip), "turn" : found.shape.turn,
+                        "w" : found.shape.w, "h" : found.shape.h }));
+    }
+    return { "placed" : placed, "missing" : missing };
 }
 
-// Slides packed parts together by their outlines, then moves parts into the space that opened up: off the
-// last sheet if they fit on an earlier one, and away from the last sheet's right end. Parts are { key,
-// sheet, x, y, w, h (as lying), turned, lock }; outlines are looked up by key: { outline, flat }. Returns
-// the parts with new sheet, x, y, w, h and turned.
-export function nestCloseGaps(parts is array, outlines is map, width is number, height is number, gap is number) returns array
+function nestDivisor(a is number, b is number) returns number
 {
-    var state = { "parts" : [], "profiles" : {}, "gap" : gap, "width" : width, "height" : height };
-    for (var part in parts)
+    while (b > 0)
     {
-        for (var turned in [false, true])
-            for (var axis in [0, 1])
-            {
-                const k = part.key ~ "/" ~ turned ~ "/" ~ axis;
-                if (state.profiles[k] == undefined)
-                    state.profiles[k] = nestProfile(outlines[part.key].outline, outlines[part.key].flat, turned, axis);
-            }
-        state.parts = append(state.parts, { "key" : part.key, "sheet" : part.sheet, "at" : [part.x, part.y], "dims" : [part.w, part.h],
-                    "turned" : part.turned, "lock" : part.lock, "pad" : outlines[part.key].outline.pad });
+        const c = a % b;
+        a = b;
+        b = c;
     }
-    state = nestSettle(state);
+    return a;
+}
 
-    var last = 0;
-    for (var part in state.parts)
-        last = max(last, part.sheet);
-    var count = [];     // parts per sheet
-    for (var s = 0; s <= last; s += 1)
-        count = append(count, size(filter(state.parts, function(part) { return part.sheet == s; })));
-    var tries = NEST_REFILL;
-    // Off the last sheet, the biggest parts first (the order they were packed in).
-    var open = true;
-    while (open && last > 0)
-    {
-        for (var i = 0; i < size(state.parts); i += 1)
-            for (var s = 0; s < last && state.parts[i].sheet == last && tries > 0; s += 1)
+// Packs by outline towards the bottom edge: towards the left edge of the sheet turned a quarter, turned back.
+export function nestPackDown(rects is array, outlines is map, width is number, height is number, gap is number) returns map
+{
+    const swapped = mapArray(rects, function(q) { return mergeMaps(q, { "lock" : q.lock == 0 ? 0 : 3 - q.lock }); });
+    const packed = nestPackOutlines(swapped, outlines, height, width, gap);
+    return { "missing" : packed.missing, "placed" : mapArray(packed.placed, function(q)
             {
-                tries -= 4 * count[s];
-                const spot = nestRefill(state, i, s, width + 101);
-                if (spot != undefined)
-                    state.parts[i] = spot;
-            }
-        open = false;
-        for (var part in state.parts)
-            open = open || part.sheet == last;
-        open = !open;       // an emptied sheet: try the one before
-        if (open)
-            last -= 1;
-    }
-    // Away from the right end.
-    for (var n = 0; n < size(state.parts) && tries > 0; n += 1)
-    {
-        tries -= 4 * count[last];
-        var far = undefined;
-        for (var i = 0; i < size(state.parts); i += 1)
-            if (state.parts[i].sheet == last && (far == undefined || nestReachOf(state.parts[i]) > nestReachOf(state.parts[far])))
-                far = i;
-        const spot = nestRefill(state, far, last, nestReachOf(state.parts[far]));
-        if (spot == undefined)
-            break;
-        state.parts[far] = spot;
-    }
-    state = nestSettle(state);
+                return mergeMaps(q, { "x" : width - q.y - q.h, "y" : q.x, "w" : q.h, "h" : q.w, "turn" : (q.turn + 1) % 4,
+                            "lock" : q.lock == 0 ? 0 : 3 - q.lock });
+            }) };
+}
 
-    var result = parts;
-    for (var i = 0; i < size(parts); i += 1)
+// Packs by outline in a few ways and keeps the best. "gap" includes room for the curves' pads.
+export function nestPackOutlines(rects is array, outlines is map, width is number, height is number, gap is number) returns map
+{
+    // Finer strips fit better and cost more time, so fewer parts get finer ones.
+    const n = size(rects);
+    const strip = max(500, ceil(height / (n <= 12 ? 128 : (n <= 40 ? 80 : 50))));
+    var shapes = {};
+    for (var rect in rects)
+        if (shapes[rect.key] == undefined)
+        {
+            const found = outlines[rect.key];
+            var all = [];
+            for (var turn in rect.lock == 1 ? [0, 2] : (rect.lock == 2 ? [1, 3] : [0, 1, 2, 3]))
+            {
+                if (found.outline.plain && turn > 1)
+                    continue;       // looks the same
+                const strips = nestStrips(found.outline, found.flat, turn, strip);
+                // A step through the strips that visits each one once.
+                const grown = nestGrow(strips, strip, gap);
+                var step = max(1, round(0.38 * size(grown.strips)));
+                while (nestDivisor(step, size(grown.strips)) > 1)
+                    step += 1;
+                all = append(all, { "turn" : turn, "step" : step, "w" : turn % 2 == 0 ? found.flat.w : found.flat.h, "h" : turn % 2 == 0 ? found.flat.h : found.flat.w,
+                            "strips" : strips, "grown" : grown });
+            }
+            shapes[rect.key] = all;
+        }
+    var best = undefined;
+    for (var key in [function(q) { return q.w * q.h; }, function(q) { return max(q.w, q.h); }])
+        for (var centred in [false, true])
+        {
+            if (n > 40 && best != undefined)
+                break;          // big jobs: one way is slow enough
+            const order = sort(rects, function(a, b)
+                {
+                    const d = key(b) - key(a);
+                    return d == 0 ? a.index - b.index : d;
+                });
+            const result = nestOutlineOrder(order, shapes, width, height, strip, centred);
+            if (best == undefined || nestBetter(result, best, width, height))
+                best = result;
+        }
+    return best;
+}
+
+// How many sheets a layout takes, and the biggest clean strip left on the last one: to the right of the
+// parts over the full height, or above them over the full width.
+function nestEnd(lying is array, width is number, height is number) returns map
+{
+    var sheets = 0;
+    var x = 0;
+    var y = 0;
+    for (var p in lying)
     {
-        const part = state.parts[i];
-        result[i] = mergeMaps(parts[i], { "sheet" : part.sheet, "x" : part.at[0], "y" : part.at[1], "w" : part.dims[0], "h" : part.dims[1], "turned" : part.turned });
+        if (p.sheet + 1 > sheets)
+        {
+            x = 0;
+            y = 0;
+        }
+        sheets = max(sheets, p.sheet + 1);
+        if (p.sheet + 1 == sheets)
+        {
+            x = max(x, p.x + p.w);
+            y = max(y, p.y + p.h);
+        }
     }
-    return result;
+    return { "sheets" : sheets, "strip" : max((width - x) * height, (height - y) * width) };
+}
+
+// True when layout a is better than b: fewer parts left out, then fewer sheets, then a bigger strip left over.
+function nestBetter(a is map, b is map, width is number, height is number) returns boolean
+{
+    if (a.missing != b.missing)
+        return a.missing < b.missing;
+    const ea = nestEnd(a.placed, width, height);
+    const eb = nestEnd(b.placed, width, height);
+    return ea.sheets == eb.sheets ? ea.strip > eb.strip : ea.sheets < eb.sheets;
 }
 
 // ---- the button ----
@@ -977,29 +1218,13 @@ function nestSettings(definition is map) returns map
         };
 }
 
-// The packed parts, with w and h as they lie.
-function nestLying(packed is map) returns array
+// A rectangle packing with w and h as the parts lie, and their quarter turns.
+function nestLying(packed is map) returns map
 {
-    return mapArray(packed.placed, function(p)
-        {
-            return mergeMaps(p, { "w" : p.turned ? p.h : p.w, "h" : p.turned ? p.w : p.h });
-        });
-}
-
-// How many sheets a layout takes and how far it reaches on the last one.
-function nestEnd(lying is array) returns map
-{
-    var sheets = 0;
-    var x = 0;
-    for (var p in lying)
-    {
-        if (p.sheet + 1 > sheets)
-            x = 0;
-        sheets = max(sheets, p.sheet + 1);
-        if (p.sheet + 1 == sheets)
-            x = max(x, p.x + p.w);
-    }
-    return { "sheets" : sheets, "x" : x };
+    return { "missing" : packed.missing, "placed" : mapArray(packed.placed, function(p)
+            {
+                return mergeMaps(p, { "w" : p.turned ? p.h : p.w, "h" : p.turned ? p.w : p.h, "turn" : p.turned ? 1 : 0 });
+            }) };
 }
 
 /**
@@ -1028,7 +1253,7 @@ export function nestEditLogic(context is Context, id is Id, oldDefinition is map
         if (flat.error != undefined)
             continue;       // the feature itself reports it
         key += 1;
-        if (definition.closeGaps)
+        if (definition.byOutline)
         {
             outlines[key] = { "flat" : flat, "outline" : nestOutline(context, item.part, flat) };
             plain = plain && outlines[key].outline.plain;
@@ -1039,35 +1264,37 @@ export function nestEditLogic(context is Context, id is Id, oldDefinition is map
             rects = append(rects, { "index" : size(rects), "key" : key, "part" : item.part, "copy" : c, "w" : flat.w, "h" : flat.h,
                         "lock" : nestLock(item, definition.grain) });
     }
-    const slide = definition.closeGaps && !plain;
+    const slide = definition.byOutline && !plain;
     const margin = settings.nestedMargin;
     const width = settings.nestedWidth - 2 * margin;
     const height = settings.nestedHeight - 2 * margin;
     const distance = settings.nestedDistance;
-    const packed = nestPack(rects, width, height, distance);
-    var lying = nestLying(packed);
+    var best = nestLying(nestPack(rects, width, height, distance));
     if (slide)
     {
-        // The little extra room can cost length or a sheet in a layout that fits exactly; then that stays.
-        const roomy = nestPack(rects, width, height, gap);
-        const closed = nestCloseGaps(nestLying(roomy), outlines, width, height, distance + 1);
-        const before = nestEnd(lying);
-        const after = nestEnd(closed);
-        if (roomy.missing == packed.missing && (after.sheets < before.sheets || (after.sheets == before.sheets && after.x <= before.x)))
-            lying = closed;
+        // By rectangles with a little extra room, and by outline to the left and to the bottom, all slid
+        // together. The plain packing stays when none is better: the extra room can cost length in a layout
+        // that fits exactly.
+        for (var layout in [nestLying(nestPack(rects, width, height, gap)), nestPackOutlines(rects, outlines, width, height, gap),
+                    nestPackDown(rects, outlines, width, height, gap)])
+        {
+            layout.placed = nestCloseGaps(layout.placed, outlines, distance + 1);
+            if (nestBetter(layout, best, width, height))
+                best = layout;
+        }
     }
     var placements = [];
-    for (var p in lying)
+    for (var p in best.placed)
         placements = append(placements, {
                     "placedPart" : p.part,
                     "copy" : p.copy,
                     "sheet" : p.sheet,
-                    // A turned part swings to negative x, so it moves right by its own height.
-                    "x" : margin + p.x + (p.turned ? p.w : 0),
-                    "y" : margin + p.y,
-                    "angle" : p.turned ? 90000 : 0,
-                    "w" : p.turned ? p.h : p.w,
-                    "h" : p.turned ? p.w : p.h,
+                    // Turning swings a part away from the corner, so it moves back by its size.
+                    "x" : margin + p.x + (p.turn == 1 || p.turn == 2 ? p.w : 0),
+                    "y" : margin + p.y + (p.turn >= 2 ? p.h : 0),
+                    "angle" : p.turn * 90000,
+                    "w" : p.turn % 2 == 0 ? p.w : p.h,
+                    "h" : p.turn % 2 == 0 ? p.h : p.w,
                     "lock" : p.lock
                 });
     definition.placements = placements;
@@ -1125,9 +1352,9 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
                     "Description" : "The smallest gap left between parts, usually the tool diameter plus a little. Changing it here nests again. It does not apply at the sheet's edge, which has its own margin." }
         isLength(definition.distance, NEST_DISTANCE);
 
-        annotation { "Name" : "Close gaps (slower)", "Default" : true, "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE,
-                    "Description" : "After packing, moves the parts together until their real outlines are the distance apart. Applies when Nest is pressed." }
-        definition.closeGaps is boolean;
+        annotation { "Name" : "Fit by outline (slower)", "Default" : true, "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE,
+                    "Description" : "Fits parts together by their real outlines, so one can lie in another's hollow. Off, every part counts as a rectangle. Applies when Nest is pressed." }
+        definition.byOutline is boolean;
 
         annotation { "Name" : "Sheet width", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE }
         isLength(definition.width, NEST_SHEET_WIDTH);
@@ -1380,6 +1607,6 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         }
         else
             reportFeatureInfo(context, id, count ~ (count == 1 ? " part on " : " parts on ") ~ sheets ~ (sheets == 1 ? " sheet." : " sheets."));
-    }, { "pick" : NestPick.PICK, "thickness" : 6 * millimeter, "leaveOut" : qNothing(), "items" : [], "closeGaps" : true, "margin" : 10 * millimeter, "distance" : 7 * millimeter, "grain" : NestGrain.WIDTH,
+    }, { "pick" : NestPick.PICK, "thickness" : 6 * millimeter, "leaveOut" : qNothing(), "items" : [], "byOutline" : true, "margin" : 10 * millimeter, "distance" : 7 * millimeter, "grain" : NestGrain.WIDTH,
          "corner" : qNothing(), "outlines" : true, "stock" : false, "nested" : false, "nestedWidth" : 0, "nestedHeight" : 0,
          "nestedMargin" : 0, "nestedDistance" : 0, "placements" : [] });

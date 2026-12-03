@@ -44,7 +44,7 @@ function item(part is Query, copies is number) returns map
 
 function base(items is array) returns map
 {
-    return { "pick" : NestPick.PICK, "thickness" : 6 * MM, "leaveOut" : qNothing(), "items" : items, "closeGaps" : false, "width" : 600 * MM, "height" : 400 * MM, "margin" : 10 * MM, "distance" : 7 * MM,
+    return { "pick" : NestPick.PICK, "thickness" : 6 * MM, "leaveOut" : qNothing(), "items" : items, "byOutline" : false, "width" : 600 * MM, "height" : 400 * MM, "margin" : 10 * MM, "distance" : 7 * MM,
             "grain" : NestGrain.WIDTH, "corner" : qNothing(), "outlines" : true, "stock" : false, "nested" : false,
             "nestedWidth" : 0, "nestedHeight" : 0, "nestedMargin" : 0, "nestedDistance" : 0, "placements" : [] };
 }
@@ -422,6 +422,33 @@ function reach(context is Context) returns number
     return x;
 }
 
+// The sheets used, and the biggest strip left on the last one (0 to 1 of the space inside the margins).
+function leftOver(d is map) returns array
+{
+    var sheets = 0;
+    var x = 0;
+    var y = 0;
+    for (var p in d.placements)
+    {
+        const q = p.angle / 90000;
+        if (p.sheet + 1 > sheets)
+        {
+            sheets = p.sheet + 1;
+            x = 0;
+            y = 0;
+        }
+        if (p.sheet + 1 == sheets)
+        {
+            x = max(x, p.x + (q == 0 ? p.w : (q == 3 ? p.h : 0)));
+            y = max(y, p.y + (q == 0 ? p.h : (q == 1 ? p.w : 0)));
+        }
+    }
+    const m = d.margin / MM * 1000;
+    const w = d.width / MM * 1000;
+    const h = d.height / MM * 1000;
+    return [sheets, max((w - m - x) / (w - 2 * m), (h - m - y) / (h - 2 * m))];
+}
+
 // Holes of radius r (mm) through the part, at [x, y] points.
 function drill(context is Context, id is Id, body is Query, r is number, points is array)
 {
@@ -451,16 +478,18 @@ export function gaps()
         const plate = prism(context, newId() + "plate", rect(230, 150), 12, [], identityTransform());
         const tee = prism(context, newId() + "tee", [[100, 0], [140, 0], [140, 360], [100, 360], [100, 320], [0, 300], [0, 240], [100, 220]], 12, [], identityTransform());
         var d = base([item(bar, 4), item(plate, 1), item(tee, 1)]);
-        d.closeGaps = close;
+        d.byOutline = close;
         d = press(context, d);
         nest(context, newId() + "n", d);
         check(size(placed(context)) == 6 && getFeatureWarning(context, newId() + "n") == undefined, "bars and tee: all placed");
         leastDistance(context, d, "bars and tee");
-        println("reach " ~ reach(context));
         if (!close)
-            off = reach(context);
+            off = leftOver(d)[1];
+        else
+            off = leftOver(d)[1] - off;
     }
-    check(reach(context) < off - 20, "bars and tee: the gap closes");
+    println("reach " ~ off);
+    check(off > 0.05, "bars and tee: the gap closes");
 
     // Many shapes at many distances: never closer, and the slide does use the outlines.
     for (var mm in [0, 0.1, 1, 3.175, 6.35, 7, 12.345678, 25, 60])
@@ -474,20 +503,20 @@ export function gaps()
             drill(context, newId() + "dr", wheel, 4, [[10, 10], [-20, 5]]);
             var d = base([item(parts[1], 2), item(parts[4], 4), item(wheel, 5), item(parts[3], 1)]);
             d.distance = mm * MM;
-            d.closeGaps = close;
+            d.byOutline = close;
             d = press(context, d);
             check(size(d.placements) == 12, "gaps at " ~ mm ~ ": all placed");
             nest(context, newId() + "n", d);
             check(getFeatureWarning(context, newId() + "n") == undefined, "gaps at " ~ mm ~ ": no warning");
             const least = leastDistance(context, d, "gaps at " ~ mm);
             check(least < mm + 0.2, "gaps at " ~ mm ~ ": not wasted");
-            reaches = append(reaches, reach(context));
+            reaches = append(reaches, leftOver(d));
             for (var p in d.placements)
                 if (p.x != floor(p.x) || p.y != floor(p.y))
                     throw "FAILED: not whole micrometres";
         }
-        println("distance " ~ mm ~ ": reach " ~ reaches[0] ~ " -> " ~ reaches[1]);
-        check(reaches[1] <= reaches[0] + 0.1, "gaps at " ~ mm ~ ": not longer than before");
+        println("distance " ~ mm ~ ": sheets " ~ reaches[0][0] ~ " -> " ~ reaches[1][0] ~ ", left over " ~ reaches[0][1] ~ " -> " ~ reaches[1][1]);
+        check(reaches[1][0] < reaches[0][0] || (reaches[1][0] == reaches[0][0] && reaches[1][1] >= reaches[0][1] - 1e-9), "gaps at " ~ mm ~ ": not worse than before");
     }
     return context;
 }
@@ -507,13 +536,13 @@ export function speed()
         items = concatenateArrays([items, [item(tee, 2), item(wheel, 1)]]);
     }
     var d = base(items);
-    d.closeGaps = true;
+    d.byOutline = true;
     d = press(context, d);
     check(size(d.placements) == 30, "speed: all placed");
     nest(context, newId() + "n", d);
     leastDistance(context, d, "speed");
     check(getFeatureWarning(context, newId() + "n") == undefined, "speed: no warning");
-    println("reach " ~ reach(context));
+    println("reach " ~ leftOver(d)[0] ~ " sheets, left over " ~ leftOver(d)[1]);
     return context;
 }
 
@@ -527,7 +556,7 @@ export function shapes()
     var b = prism(context, newId() + "b", rect(250, 250), 12, [], identityTransform());
     var d = base([item(a, 1), item(b, 1)]);
     check(press(context, d).placements[1].sheet == 1, "shapes: two sheets by rectangles");
-    d.closeGaps = true;
+    d.byOutline = true;
     d = press(context, d);
     const interlocked = d;
     nest(context, newId() + "n", d);
@@ -552,18 +581,55 @@ export function shapes()
     a = prism(context, newId() + "a", [[0, 0], [138.25, 0], [138.25, 50], [50, 50], [50, 380], [0, 380]], 12, [], identityTransform());
     d = base([item(a, 4)]);
     d.distance = 9 * MM;
-    d.closeGaps = true;
+    d.byOutline = true;
     d = press(context, d);
     check(size(d.placements) == 4 && d.placements[3].sheet == 0, "shapes: an exact fit stays on one sheet");
     nest(context, newId() + "n", d);
     leastDistance(context, d, "shapes: exact fit");
+
+    // Parts that fill the sheet to the last micrometre, by outline.
+    context = newContext();
+    a = prism(context, newId() + "a", [[0, 0], [580, 0], [580, 100], [300, 380], [0, 380]], 12, [], identityTransform());
+    d = base([item(a, 1)]);
+    d.byOutline = true;
+    d = press(context, d);
+    check(size(d.placements) == 1, "shapes: a part as big as the sheet");
+    const pieces = { "pieces" : [[0, 0, 580000, 0, 0], [580000, 0, 580000, 100000, 0], [580000, 100000, 0, 380000, 0], [0, 380000, 0, 0, 0]],
+            "pad" : 0, "plain" : false, "loop" : true };
+    const full = nestPackOutlines([{ "index" : 0, "key" : 1, "w" : 580000, "h" : 380000, "lock" : 0 }],
+        { 1 : { "outline" : pieces, "flat" : { "w" : 580000, "h" : 380000 } } }, 580000, 380000, 7000);
+    check(full.missing == 0 && full.placed[0].x == 0 && full.placed[0].y == 0, "shapes: a part as big as the sheet, by outline");
+
+    // A part pushed past one thing must not land on another, in a strip that was free before.
+    for (var taken in [[[[90, 200]], [[0, 100]]], [[[0, 100]], [[90, 200]]]])
+    {
+        const strips = [[[0, 50]], [[0, 50]]];
+        const seat = nestSeat(taken, { "w" : 50, "h" : 2, "step" : 1, "strips" : strips, "grown" : { "strips" : strips, "extra" : 0 } }, 1000, 2, 1, false, undefined);
+        check(seat.x == 200, "shapes: pushed past both");
+    }
+
+    // The grain by outline, towards the left and the bottom: free parts turn, locked ones never do.
+    const arm = { 1 : { "outline" : { "pieces" : [[0, 0, 300000, 0, 0], [300000, 0, 0, 50000, 0], [0, 50000, 0, 0, 0]], "pad" : 0, "plain" : false, "loop" : true },
+                "flat" : { "w" : 300000, "h" : 50000 } } };
+    for (var down in [false, true])
+        for (var lock in [1, 2])
+        {
+            var many = [];
+            for (var i = 0; i < 5; i += 1)
+                many = append(many, { "index" : i, "key" : 1, "w" : 300000, "h" : 50000, "lock" : lock });
+            const result = down ? nestPackDown(many, arm, 320000, 330000, 7000) : nestPackOutlines(many, arm, 320000, 330000, 7000);
+            check(result.missing == 0, "shapes: grain " ~ lock ~ ": all placed");
+            for (var q in result.placed)
+                if (q.turn % 2 != lock - 1 || q.lock != lock || q.w != (lock == 1 ? 300000 : 50000))
+                    throw "FAILED: shapes: grain " ~ lock ~ " not kept by outline";
+        }
 
     // A closed ring is not entered, however much room there is inside.
     context = newContext();
     a = prism(context, newId() + "a", rect(360, 360), 12, [[20, 20, 340, 340, 20]], identityTransform());
     b = prism(context, newId() + "b", [[0, 0], [150, 0], [150, 20], [20, 20], [20, 150], [0, 150]], 12, [], identityTransform());
     d = base([item(a, 1), item(b, 2)]);
-    d.closeGaps = true;
+    d.byOutline = true;
     d = press(context, d);
     nest(context, newId() + "n", d);
     leastDistance(context, d, "shapes: ring");
@@ -575,7 +641,7 @@ export function shapes()
     d = base([item(a, 1), item(b, 4)]);
     d.items[1].keepGrain = true;
     d.items[1].grainEdge = shortEdge(context, b);
-    d.closeGaps = true;
+    d.byOutline = true;
     d = press(context, d);
     nest(context, newId() + "n", d);
     for (var p in d.placements)
@@ -602,7 +668,7 @@ export function shapes()
         b = prism(context, newId() + "b", rect(50, 50), 12, [], identityTransform());
         d = base([item(a, 1), item(b, 25)]);
         d.height = 450 * MM;
-        d.closeGaps = true;
+        d.byOutline = true;
         d = press(context, d);
         nest(context, newId() + "n", d);
         check(getFeatureWarning(context, newId() + "n") == undefined, "shapes: " ~ kind ~ ": no warning");
@@ -644,11 +710,75 @@ export function shapes()
         items = append(items, item(q, 2));
     }
     d = base(items);
-    d.closeGaps = true;
+    d.byOutline = true;
     d = press(context, d);
     check(size(d.placements) == 12, "shapes: sides: all placed");
     nest(context, newId() + "n", d);
     check(getFeatureWarning(context, newId() + "n") == undefined, "shapes: sides: no warning");
     leastDistance(context, d, "shapes: sides");
+    return context;
+}
+
+// Side plates with a long arm, a round nose, a slope and a hollow (outline from Jupiter's DXF). By rectangles
+// each takes a sheet. Run with --entry plates.
+function sidePlate(context is Context, id is Id, holes is array, bore is number) returns Query
+{
+    const sk = newSketchOnPlane(context, id + "sk", { "sketchPlane" : XY_PLANE });
+    const line = function(name, a, b) { skLineSegment(sk, name, { "start" : vector(a[0], a[1]) * MM, "end" : vector(b[0], b[1]) * MM }); };
+    const arc = function(name, c, r, from, to)
+        {
+            const at = function(angle) { return vector(c[0] + r * cos(angle * degree), c[1] + r * sin(angle * degree)) * MM; };
+            skArc(sk, name, { "start" : at(from), "mid" : at((from + to) / 2), "end" : at(to) });
+        };
+    const nose = [594.2159698893431, 24.2875];
+    const knee = [388.6334418533748, 134.075];
+    line("bottom", [0, 0], [nose[0], 0]);
+    arc("nose", nose, 24.2875, -90, 60);
+    line("slope", [nose[0] + 24.2875 * cos(60 * degree), nose[1] + 24.2875 * sin(60 * degree)], [knee[0] + 32 * cos(60 * degree), knee[1] + 32 * sin(60 * degree)]);
+    arc("knee", knee, 32, 60, 90);
+    line("shelf", [knee[0], 166.075], [222.2, 166.075]);
+    arc("fillet", [222.2, 216.075], 50, 180, 270);
+    line("wall", [172.2, 216.075], [172.2, 300.8875]);
+    line("top", [172.2, 300.8875], [0, 300.8875]);
+    line("left", [0, 300.8875], [0, 0]);
+    skSolve(sk);
+    opExtrude(context, id + "ex", { "entities" : qSketchRegion(id + "sk"), "direction" : vector(0, 0, 1), "endBound" : BoundingType.BLIND, "endDepth" : 12 * MM });
+    opDeleteBodies(context, id + "del", { "entities" : qCreatedBy(id + "sk", EntityType.BODY) });
+    const body = qUnion(evaluateQuery(context, qCreatedBy(id + "ex", EntityType.BODY)));
+    drill(context, id + "holes", body, 14.2875, holes);
+    drill(context, id + "bore", body, bore, [[108.2, 141.7875]]);
+    return body;
+}
+
+export function plates()
+{
+    var context = newContext();
+    for (var distance in [3, 7, 9])
+        for (var copies in [1, 2, 3])
+        {
+            context = newContext();
+            const holes = [[285.7, 141.7875], [390.7, 141.7875], [503.283, 76.7875], [594.216, 24.2875]];
+            const a = sidePlate(context, newId() + "a", holes, 32);
+            const b = sidePlate(context, newId() + "b", holes, 14.2875);
+            var d = base([item(a, copies), item(b, copies)]);
+            d.width = 1000 * MM;
+            d.height = 600 * MM;
+            d.margin = 9 * MM;
+            d.distance = distance * MM;
+            var sheets = [0, 0];
+            for (var p in press(context, d).placements)
+                sheets[0] = max(sheets[0], p.sheet + 1);
+            d.byOutline = true;
+            d = press(context, d);
+            check(size(d.placements) == 2 * copies, "plates: all placed");
+            nest(context, newId() + "n", d);
+            check(getFeatureWarning(context, newId() + "n") == undefined, "plates: no warning");
+            leastDistance(context, d, "plates");
+            for (var p in d.placements)
+                sheets[1] = max(sheets[1], p.sheet + 1);
+            println("plates " ~ 2 * copies ~ ", distance " ~ distance ~ ": sheets " ~ sheets[0] ~ " -> " ~ sheets[1] ~ ", left over " ~ leftOver(d)[1]);
+            check(sheets[0] == 2 * copies && sheets[1] <= copies, "plates: at least two on a sheet");
+            check(leftOver(d)[1] > 0.48, "plates: no taller together than one alone");
+        }
     return context;
 }
