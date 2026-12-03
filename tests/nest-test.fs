@@ -255,7 +255,7 @@ export function changes()
     for (var i = 0; i < size(definition.placements); i += 1)
     {
         const key = definition.placements[i].h;
-        definition.placements[i].part = key == 120000 ? grown : (key == 160000 ? smaller : same);
+        definition.placements[i].placedPart = key == 120000 ? grown : (key == 160000 ? smaller : same);
     }
     definition.items = [item(smaller, 3), item(grown, 2), item(same, 1), item(extra, 1)];
     nest(context, newId() + "nest", definition);

@@ -386,7 +386,7 @@ export function nestEditLogic(context is Context, id is Id, oldDefinition is map
     var placements = [];
     for (var p in packed.placed)
         placements = append(placements, {
-                    "part" : p.part,
+                    "placedPart" : p.part,
                     "copy" : p.copy,
                     "sheet" : p.sheet,
                     // A turned part swings to negative x, so it moves right by its own height.
@@ -480,7 +480,7 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         for (var p in definition.placements)
         {
             annotation { "Name" : "Part", "Filter" : EntityType.BODY, "UIHint" : UIHint.ALWAYS_HIDDEN }
-            p.part is Query;
+            p.placedPart is Query;
             annotation { "Name" : "Copy", "UIHint" : UIHint.ALWAYS_HIDDEN }
             isInteger(p.copy, NEST_INT);
             annotation { "Name" : "Sheet", "UIHint" : UIHint.ALWAYS_HIDDEN }
@@ -535,7 +535,7 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         var sheets = 0;
         for (var p in definition.placements)
         {
-            const found = evaluateQuery(context, p.part);
+            const found = evaluateQuery(context, p.placedPart);
             for (var i = 0; i < size(parts); i += 1)
                 if (size(found) > 0 && found[0] == parts[i].body && p.copy < parts[i].item.copies)
                 {
