@@ -22,8 +22,7 @@ export enum NestGrain
 
 const NEST_SHEET_WIDTH = { (meter) : [0.001, 0.6, 50], (millimeter) : 600, (inch) : 24 } as LengthBoundSpec;
 const NEST_SHEET_HEIGHT = { (meter) : [0.001, 0.4, 50], (millimeter) : 400, (inch) : 16 } as LengthBoundSpec;
-const NEST_TOOL = { (meter) : [0, 0.006, 0.5], (millimeter) : 6, (inch) : 0.25 } as LengthBoundSpec;
-const NEST_GAP = { (meter) : [0, 0.001, 0.5], (millimeter) : 1, (inch) : 0.04 } as LengthBoundSpec;
+const NEST_DISTANCE = { (meter) : [0, 0.007, 5], (millimeter) : 7, (inch) : 0.28 } as LengthBoundSpec;
 const NEST_MARGIN = { (meter) : [0, 0.01, 5], (millimeter) : 10, (inch) : 0.4 } as LengthBoundSpec;
 const NEST_COPIES = { (unitless) : [1, 1, 500] } as IntegerBoundSpec;
 const NEST_INT = { (unitless) : [-1e9, 0, 1e9] } as IntegerBoundSpec;
@@ -133,7 +132,9 @@ function nestGrainDirection(context is Context, item is map, up is Vector)
 }
 
 // How a part lies flat: { transform, w, h, t } with whole-micrometre sizes, or { error }.
-// The result depends on the geometry only, not on the order of edges and faces.
+// The result depends on the part's shape only, not on how it lies in the world or the order of its edges.
+// One exception: a part whose two sides are equally large (a plain plate) is turned over when its source
+// is; picking a top face prevents that.
 function nestFlat(context is Context, item is map) returns map
 {
     const body = item.part;
@@ -153,26 +154,48 @@ function nestFlat(context is Context, item is map) returns map
     else
         angles = nestAngles(context, body, up, x, y);
 
+    // Candidates are compared by what they look like (area, length, where the mass sits), not by their
+    // angle in the world: turning a part in its own Part Studio must not turn its nested copy.
+    const centre = evApproximateCentroid(context, { "entities" : body });
     var best = undefined;
     for (var a in angles)
     {
         const cs = coordSystem(vector(0, 0, 0) * meter, x * cos(a * degree) + y * sin(a * degree), up);
         const bb = evBox3d(context, { "topology" : body, "cSys" : cs, "tight" : true });
-        const d = bb.maxCorner - bb.minCorner;
-        if (best == undefined || d[0] * d[1] < best.area * (1 - 1e-6))
-            best = { "area" : d[0] * d[1], "cs" : cs, "bb" : bb, "d" : d };
+        const d = (bb.maxCorner - bb.minCorner) / meter;
+        const flat = transform(-bb.minCorner) * fromWorld(cs);
+        var turns = [0, 180];
+        if (!item.keepGrain)
+        {
+            const square = abs(d[0] - d[1]) < 1e-6 * NEST_TOLERANCE;
+            turns = square ? [0, 90, 180, 270] : (d[0] > d[1] ? [0, 180] : [90, 270]);
+        }
+        for (var turn in turns)
+        {
+            const side = turn == 90 || turn == 270;
+            const w = side ? d[1] : d[0];
+            const h = side ? d[0] : d[1];
+            // After the turn, move the box's low corner back to the origin.
+            const mx = turn == 90 ? d[1] : (turn == 180 ? d[0] : 0);
+            const my = turn == 180 ? d[1] : (turn == 270 ? d[0] : 0);
+            const turned = nestTurn(vector(mx, my) * meter, turn) * flat;
+            const c = (turned * centre) / meter;
+            const key = [w * h, -w, c[0], c[1]];
+            const tolerance = [1e-6 * w * h, 1e-5 * w, 1e-3 * w, 1e-3 * w];
+            if (best == undefined || nestBefore(key, best.key, tolerance))
+                best = { "key" : key, "transform" : turned, "w" : w, "h" : h, "t" : d[2] };
+        }
     }
-    var flat = transform(-best.bb.minCorner) * fromWorld(best.cs);
-    var w = best.d[0];
-    var h = best.d[1];
-    if (!item.keepGrain && w < h * (1 - 1e-9))
-    {
-        flat = nestTurn(vector(h, 0 * meter), 90) * flat;
-        const old = w;
-        w = h;
-        h = old;
-    }
-    return { "transform" : flat, "w" : nestUmUp(w), "h" : nestUmUp(h), "t" : nestUm(best.d[2]) };
+    return { "transform" : best.transform, "w" : nestUmUp(best.w * meter), "h" : nestUmUp(best.h * meter), "t" : nestUm(best.t * meter) };
+}
+
+// True when a comes first: the first entry that differs by more than its tolerance decides.
+function nestBefore(a is array, b is array, tolerance is array) returns boolean
+{
+    for (var i = 0; i < size(a); i += 1)
+        if (abs(a[i] - b[i]) > tolerance[i])
+            return a[i] < b[i];
+    return false;
 }
 
 // Turn about the origin by an angle in degrees, then move.
@@ -330,15 +353,20 @@ function nestSettings(definition is map) returns map
             "nestedWidth" : nestUm(definition.width),
             "nestedHeight" : nestUm(definition.height),
             "nestedMargin" : nestUmUp(definition.margin),
-            "nestedGap" : nestUmUp(definition.tool + definition.gap)
+            "nestedDistance" : nestUmUp(definition.distance)
         };
 }
 
-/** Packs the parts when the Nest button is pressed; anything else leaves the stored layout alone. */
+/**
+ * Packs the parts when the Nest button is pressed, or when the distance of a nested feature is changed in
+ * its dialog. Anything else leaves the stored layout alone.
+ */
 export function nestEditLogic(context is Context, id is Id, oldDefinition is map, definition is map, isCreating is boolean,
     specifiedParameters is map, hiddenQueries is Query, clickedButton is string) returns map
 {
-    if (clickedButton != "nest")
+    const newDistance = definition.nested && oldDefinition.distance != undefined && definition.distance != undefined &&
+        nestUmUp(oldDefinition.distance) != nestUmUp(definition.distance);
+    if (clickedButton != "nest" && !newDistance)
         return definition;
     const settings = nestSettings(definition);
     var rects = [];
@@ -354,7 +382,7 @@ export function nestEditLogic(context is Context, id is Id, oldDefinition is map
                         "lock" : nestLock(item, definition.grain) });
     }
     const margin = settings.nestedMargin;
-    const packed = nestPack(rects, settings.nestedWidth - 2 * margin, settings.nestedHeight - 2 * margin, settings.nestedGap);
+    const packed = nestPack(rects, settings.nestedWidth - 2 * margin, settings.nestedHeight - 2 * margin, settings.nestedDistance);
     var placements = [];
     for (var p in packed.placed)
         placements = append(placements, {
@@ -407,6 +435,10 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
             }
         }
 
+        annotation { "Name" : "Distance between parts", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE,
+                    "Description" : "The smallest gap left between parts, usually the tool diameter plus a little. Changing it here nests again. It does not apply at the sheet's edge, which has its own margin." }
+        isLength(definition.distance, NEST_DISTANCE);
+
         annotation { "Name" : "Sheet width", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE }
         isLength(definition.width, NEST_SHEET_WIDTH);
 
@@ -415,12 +447,6 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
 
         annotation { "Name" : "Sheet edge margin", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE }
         isLength(definition.margin, NEST_MARGIN);
-
-        annotation { "Name" : "Tool diameter", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE }
-        isLength(definition.tool, NEST_TOOL);
-
-        annotation { "Name" : "Extra gap between parts", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE }
-        isLength(definition.gap, NEST_GAP);
 
         annotation { "Name" : "Sheet grain", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE }
         definition.grain is NestGrain;
@@ -446,8 +472,8 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         isInteger(definition.nestedHeight, NEST_INT);
         annotation { "Name" : "Nested margin", "UIHint" : UIHint.ALWAYS_HIDDEN }
         isInteger(definition.nestedMargin, NEST_INT);
-        annotation { "Name" : "Nested gap", "UIHint" : UIHint.ALWAYS_HIDDEN }
-        isInteger(definition.nestedGap, NEST_INT);
+        annotation { "Name" : "Nested distance", "UIHint" : UIHint.ALWAYS_HIDDEN }
+        isInteger(definition.nestedDistance, NEST_INT);
 
         annotation { "Name" : "Placements", "Item name" : "placement", "UIHint" : UIHint.ALWAYS_HIDDEN }
         definition.placements is array;
@@ -566,7 +592,7 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
                     // Parked left of the first sheet, clear of everything.
                     const w = nestLength(part.flat.w);
                     place = nestTurn(vector(-width * 0.1 - w, parkY), 0);
-                    parkY += nestLength(part.flat.h + definition.nestedGap);
+                    parkY += nestLength(part.flat.h + definition.nestedDistance);
                     parked = append(parked, part.copies[c]);
                     const spot = nestSpot([{ "x" : 0, "y" : 0, "w" : nestUm(definition.width) - 2 * margin, "h" : nestUm(definition.height) - 2 * margin }],
                         part.flat.w, part.flat.h, part.lock);
@@ -608,12 +634,12 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         if (size(parked) > 0)
             problems = problems ~ "Parked left of the sheets. ";
         const settings = nestSettings(definition);
-        for (var key, value in settings)
-            if (value != definition[key])
-            {
-                problems = problems ~ "The sheet or gap settings changed since the last Nest. Press Nest again.";
-                break;
-            }
+        if (settings.nestedDistance != definition.nestedDistance)
+            problems = problems ~ "The parts are " ~ definition.nestedDistance / 1000 ~ " mm apart, but the distance is now " ~
+                settings.nestedDistance / 1000 ~ " mm. Press Nest again. ";
+        if (settings.nestedWidth != definition.nestedWidth || settings.nestedHeight != definition.nestedHeight ||
+            settings.nestedMargin != definition.nestedMargin)
+            problems = problems ~ "The sheet size or margin changed. Press Nest again. ";
         if (problems != "")
         {
             if (size(parked) > 0)
@@ -622,6 +648,6 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         }
         else
             reportFeatureInfo(context, id, count ~ (count == 1 ? " part on " : " parts on ") ~ sheets ~ (sheets == 1 ? " sheet." : " sheets."));
-    }, { "items" : [], "margin" : 10 * millimeter, "tool" : 6 * millimeter, "gap" : 1 * millimeter, "grain" : NestGrain.WIDTH,
+    }, { "items" : [], "margin" : 10 * millimeter, "distance" : 7 * millimeter, "grain" : NestGrain.WIDTH,
          "corner" : qNothing(), "outlines" : true, "stock" : false, "nested" : false, "nestedWidth" : 0, "nestedHeight" : 0,
-         "nestedMargin" : 0, "nestedGap" : 0, "placements" : [] });
+         "nestedMargin" : 0, "nestedDistance" : 0, "placements" : [] });

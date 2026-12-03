@@ -44,9 +44,9 @@ function item(part is Query, copies is number) returns map
 
 function base(items is array) returns map
 {
-    return { "items" : items, "width" : 600 * MM, "height" : 400 * MM, "margin" : 10 * MM, "tool" : 6 * MM, "gap" : 1 * MM,
+    return { "items" : items, "width" : 600 * MM, "height" : 400 * MM, "margin" : 10 * MM, "distance" : 7 * MM,
             "grain" : NestGrain.WIDTH, "corner" : qNothing(), "outlines" : true, "stock" : false, "nested" : false,
-            "nestedWidth" : 0, "nestedHeight" : 0, "nestedMargin" : 0, "nestedGap" : 0, "placements" : [] };
+            "nestedWidth" : 0, "nestedHeight" : 0, "nestedMargin" : 0, "nestedDistance" : 0, "placements" : [] };
 }
 
 function press(context is Context, definition is map) returns map
@@ -65,7 +65,7 @@ function boxOf(context is Context, body is Query) returns Box3d
 }
 
 // Every placed part flat on z = 0, inside a sheet's margins, and at least the gap from the others.
-function checkLayout(context is Context, definition is map, yBase is number, what is string)
+function checkLayout(context is Context, definition is map, yBase is number, expected is number, what is string)
 {
     const all = placed(context);
     var boxes = [];
@@ -95,7 +95,7 @@ function checkLayout(context is Context, definition is map, yBase is number, wha
             if (max(dx, dy) < 7 - 5e-3)
                 throw "FAILED: " ~ what ~ ": gap " ~ max(dx, dy);
         }
-    println("ok: " ~ what ~ ": " ~ size(boxes) ~ " boxes, gaps hold");
+    check(size(boxes) == expected, what ~ ": " ~ size(boxes) ~ " boxes on sheets, gaps hold");
 }
 
 function shortEdge(context is Context, body is Query) returns Query
@@ -133,7 +133,7 @@ export function main()
     definition.stock = true;
     nest(context, newId() + "nest", definition);
     check(size(placed(context)) == 12, "copies made");
-    checkLayout(context, definition, 0, "first nest");
+    checkLayout(context, definition, 0, 12, "first nest");
 
     // The pocket faces up: its floor and the rim around it both look up, only the base looks down.
     var ups = 0;
@@ -161,6 +161,82 @@ export function main()
     return context;
 }
 
+// A source part that is turned or moved must not turn or move its nested copy. Run with --entry turned.
+export function turned()
+{
+    var context = newContext();
+    const shapes = {
+            "ell" : [[0, 0], [180, 0], [180, 40], [40, 40], [40, 150], [0, 150]],
+            "square ell" : [[0, 0], [150, 0], [150, 40], [40, 40], [40, 150], [0, 150]],
+            "triangle" : [[0, 0], [90, 0], [20, 70]],
+            "isosceles" : [[0, 0], [100, 0], [50, 80]],
+            "tee" : [[0, 0], [120, 0], [120, 30], [75, 30], [75, 100], [45, 100], [45, 30], [0, 30]] };
+    const zAxis = line(vector(0, 0, 0) * MM, vector(0, 0, 1));
+    for (var name, points in shapes)
+    {
+        var first = undefined;
+        for (var angle in [0, 90, 180, 217, 270, 331])
+        {
+            context = newContext();
+            const part = prism(context, newId() + "p", points, 12, [], transform(vector(31, -77, 13) * MM) * rotationAround(zAxis, angle * degree));
+            nest(context, newId() + "n", press(context, base([item(part, 1)])));
+            const bb = boxOf(context, part);
+            const now = [bb.minCorner, bb.maxCorner, evApproximateCentroid(context, { "entities" : part })];
+            if (first == undefined)
+                first = now;
+            for (var i = 0; i < 3; i += 1)
+                check(norm(now[i] - first[i]) < 0.02 * MM, name ~ " turned by " ~ angle ~ ": check " ~ i);
+        }
+    }
+    return context;
+}
+
+// The distance between parts, measured between the solids. Run with --entry distances.
+export function distances()
+{
+    var context = newContext();
+    for (var mm in [0, 0.1, 1, 3.175, 6.35, 7, 12.345678, 25, 60])
+    {
+        context = newContext();
+        const parts = scene(context);
+        var d = base([item(parts[0], 2), item(parts[1], 2), item(parts[2], 2), item(parts[3], 3), item(parts[4], 5)]);
+        d.distance = mm * MM;
+        d = press(context, d);
+        check(size(d.placements) == 14, "distance " ~ mm ~ ": all placed");
+        nest(context, newId() + "n", d);
+        const all = placed(context);
+        check(size(all) == 14, "distance " ~ mm ~ ": all there");
+        var least = 1e9;
+        for (var i = 0; i < size(all); i += 1)
+            for (var j = 0; j < i; j += 1)
+                least = min(least, evDistance(context, { "side0" : all[i], "side1" : all[j] }).distance / MM);
+        check(least > mm - 1e-3, "distance " ~ mm ~ ": never closer (" ~ roundToPrecision(least, 4) ~ ")");
+        // Axis-aligned rectangles pack tight, so some pair is exactly that far apart.
+        check(least < mm + 5e-3, "distance " ~ mm ~ ": not wasted either");
+    }
+
+    // No distance is kept at the sheet edge: two parts of 95 and a distance of 10 fill 200 exactly.
+    const edge = [{ "index" : 0, "w" : 95000, "h" : 50000, "lock" : 0 }, { "index" : 1, "w" : 95000, "h" : 50000, "lock" : 0 }];
+    check(nestPack(edge, 200000, 50000, 10000).sheets == 1, "distance only counts between parts");
+    check(nestPack(edge, 200000, 50000, 10001).sheets == 2, "one micrometre more needs a second sheet");
+
+    // Changing the distance: in the dialog it nests again, anything else does not; from outside it warns.
+    context = newContext();
+    const plate = prism(context, newId() + "p", rect(100, 60), 12, [], identityTransform());
+    const old = press(context, base([item(plate, 4)]));
+    var d = old;
+    d.distance = 20 * MM;
+    const again = nestEditLogic(context, newId() + "e", old, d, false, {}, qNothing(), "");
+    check(again.nestedDistance == 20000 && again.placements != old.placements, "a new distance in the dialog nests again");
+    var other = old;
+    other.width = 500 * MM;
+    check(nestEditLogic(context, newId() + "e", old, other, false, {}, qNothing(), "").placements == old.placements, "another field does not");
+    check(nestEditLogic(context, newId() + "e", {}, old, true, {}, qNothing(), "").placements == old.placements, "opening the dialog does not");
+    nest(context, newId() + "n", d);        // the distance changed through a variable, so the stored layout is used
+    check(getFeatureWarning(context, newId() + "n") != undefined, "a distance changed from outside warns");
+    return context;
+}
+
 // A second test set, run with --entry changes.
 export function changes()
 {
@@ -183,7 +259,7 @@ export function changes()
     }
     definition.items = [item(smaller, 3), item(grown, 2), item(same, 1), item(extra, 1)];
     nest(context, newId() + "nest", definition);
-    checkLayout(context, definition, 0, "after a change");
+    checkLayout(context, definition, 0, 4, "after a change");
     const w = boxOf(context, grown).maxCorner[0];
     check(w < 0 * MM, "a grown part is parked");
     check(boxOf(context, extra).maxCorner[0] < 0 * MM, "a new part is parked");
@@ -201,7 +277,7 @@ export function changes()
     nest(c2, newId() + "n", d);
     const bb = boxOf(c2, a);
     check(abs((bb.maxCorner[0] - bb.minCorner[0]) / MM - 60) < 1e-3, "grain edge runs along the sheet width");
-    checkLayout(c2, d, 0, "grain");
+    checkLayout(c2, d, 0, 5, "grain");
     // With the grain the other way the same part turns; on a sheet it only fits turned, it stays off.
     const pieces = [{ "index" : 0, "w" : 60, "h" : 200, "lock" : 1 }];
     check(nestPack(pieces, 100, 250, 0).placed[0].turned == false, "grain along the width: not turned");
@@ -235,6 +311,6 @@ export function changes()
     var d5 = press(c4, base([item(h, 5)]));
     nest(c4, newId() + "n2", d5);
     check(boxOf(c4, h).minCorner[1] / MM > 440, "the second Nest starts above the first");
-    checkLayout(c4, d5, 440, "second nest");
+    checkLayout(c4, d5, 440, 5, "second nest");
     return c4;
 }
