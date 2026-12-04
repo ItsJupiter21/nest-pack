@@ -28,6 +28,14 @@ export enum NestPick
     THICKNESS
 }
 
+export enum NestRunner
+{
+    annotation { "Name" : "Local" }
+    LOCAL,
+    annotation { "Name" : "External" }
+    EXTERNAL
+}
+
 const NEST_THICKNESS = { (meter) : [0.00001, 0.006, 5], (millimeter) : 6, (inch) : 0.25 } as LengthBoundSpec;
 // The defaults fit the CNC router: 1000 mm of travel along X and 600 mm along Y.
 const NEST_SHEET_WIDTH = { (meter) : [0.001, 1, 50], (millimeter) : 1000, (inch) : 39 } as LengthBoundSpec;
@@ -1325,6 +1333,8 @@ function nestLying(packed is map) returns map
 export function nestEditLogic(context is Context, id is Id, oldDefinition is map, definition is map, isCreating is boolean,
     specifiedParameters is map, hiddenQueries is Query, clickedButton is string) returns map
 {
+    if (definition.runner == NestRunner.EXTERNAL)
+        return nestExternalEditLogic(context, id, oldDefinition, definition, isCreating, specifiedParameters, hiddenQueries, clickedButton);
     const newDistance = definition.nested && oldDefinition.distance != undefined && definition.distance != undefined &&
         nestUmUp(oldDefinition.distance) != nestUmUp(definition.distance);
     const newPick = definition.nested && oldDefinition.pick != undefined && (oldDefinition.pick != definition.pick ||
@@ -1392,7 +1402,7 @@ export function nestEditLogic(context is Context, id is Id, oldDefinition is map
     return mergeMaps(definition, settings);
 }
 
-// ---- parameters shared by Nest and External Nest ----
+// ---- parameters shared by the Local and External tabs ----
 
 export predicate nestPartsPredicate(definition is map)
 {
@@ -1466,7 +1476,7 @@ export predicate nestSheetPredicate(definition is map)
     }
 }
 
-// ---- placing stored placements (Nest and External Nest) ----
+// ---- placing stored placements (both tabs) ----
 
 // Every picked part, how it lies flat, and room for where its copies go. Throws for bad picks.
 function nestParts(context is Context, definition is map) returns array
@@ -1717,25 +1727,65 @@ function nestPlace(context is Context, id is Id, definition is map, parts is arr
 
 annotation { "Feature Type Name" : "Nest",
         "Feature Type Description" : "Lays flat parts on sheets for cutting. Pick parts, set the sheet and press <b>Nest</b>. " ~
-        "The layout stays as it is until Nest is pressed again, so rebuilding does not disturb CAM.",
+        "The layout stays as it is until Nest is pressed again, so rebuilding does not disturb CAM. " ~
+        "On the <b>External</b> tab, <b>Export</b> the parts to another layout tool and paste its layout back.",
         "Editing Logic Function" : "nestEditLogic" }
 export const nest = defineFeature(function(context is Context, id is Id, definition is map)
     precondition
     {
+        annotation { "Name" : "Layout by", "UIHint" : [UIHint.HORIZONTAL_ENUM, UIHint.REMEMBER_PREVIOUS_VALUE],
+                    "Description" : "Local: this feature nests the parts. External: another layout tool does, through Export and Layout." }
+        definition.runner is NestRunner;
+
         nestPartsPredicate(definition);
 
         annotation { "Name" : "Distance between parts", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE,
-                    "Description" : "The smallest gap left between parts, usually the tool diameter plus a little. Changing it here nests again. It does not apply at the sheet's edge, which has its own margin." }
+                    "Description" : "The smallest gap left between parts, usually the tool diameter plus a little. It does not apply at the sheet's edge, which has its own margin. Local: changing it here nests again. External: the exported distance adds a little room for curves." }
         isLength(definition.distance, NEST_DISTANCE);
 
-        annotation { "Name" : "Fit by outline", "Default" : true, "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE,
-                    "Description" : "Fits parts together by their real outlines, so one can lie in another's hollow. Slower. Off, every part counts as a rectangle. Applies when Nest is pressed." }
-        definition.byOutline is boolean;
+        if (definition.runner == NestRunner.LOCAL)
+        {
+            annotation { "Name" : "Fit by outline", "Default" : true, "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE,
+                        "Description" : "Fits parts together by their real outlines, so one can lie in another's hollow. Slower. Off, every part counts as a rectangle. Applies when Nest is pressed." }
+            definition.byOutline is boolean;
+        }
 
         nestSheetPredicate(definition);
 
-        annotation { "Name" : "Nest" }
-        isButton(definition.nest);
+        if (definition.runner == NestRunner.LOCAL)
+        {
+            annotation { "Name" : "Nest" }
+            isButton(definition.nest);
+        }
+        else
+        {
+            annotation { "Name" : "Export" }
+            isButton(definition.exportParts);
+
+            annotation { "Name" : "Exported parts", "MaxLength" : 100000,
+                        "Description" : "Filled by Export. Copy it into the layout tool." }
+            definition.forTool is string;
+
+            annotation { "Name" : "Layout", "MaxLength" : 100000,
+                        "Description" : "Paste the layout tool's answer here." }
+            definition.layout is string;
+        }
+
+        annotation { "Name" : "Exported", "Item name" : "part", "UIHint" : UIHint.ALWAYS_HIDDEN }
+        definition.exported is array;
+        for (var e in definition.exported)
+        {
+            annotation { "Name" : "Id", "UIHint" : UIHint.ALWAYS_HIDDEN }
+            e.exportedId is string;
+            annotation { "Name" : "Part", "Filter" : EntityType.BODY, "UIHint" : UIHint.ALWAYS_HIDDEN }
+            e.exportedPart is Query;
+            annotation { "Name" : "W", "UIHint" : UIHint.ALWAYS_HIDDEN }
+            isInteger(e.exportedW, NEST_INT);
+            annotation { "Name" : "H", "UIHint" : UIHint.ALWAYS_HIDDEN }
+            isInteger(e.exportedH, NEST_INT);
+            annotation { "Name" : "Area", "UIHint" : UIHint.ALWAYS_HIDDEN }
+            isInteger(e.exportedArea, NEST_INT);
+        }
 
         // The stored layout.
         annotation { "Name" : "Nested", "UIHint" : UIHint.ALWAYS_HIDDEN }
@@ -1775,6 +1825,22 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
     }
     {
         const parts = nestParts(context, definition);
+        if (definition.runner == NestRunner.EXTERNAL)
+        {
+            if (definition.layout == "")
+            {
+                reportFeatureInfo(context, id, definition.forTool == "" ? "Press Export, copy the text into the layout tool, and paste its layout below." :
+                        "Copy the exported text into the layout tool and paste its layout below.");
+                return;
+            }
+            if (size(definition.exported) == 0)
+                throw regenError("Press Export first: the layout needs the exported parts.", ["forTool"]);
+            var placed = mergeMaps(definition, nestSettings(definition));
+            placed.placements = nestReadLayout(context, definition, parts);
+            nestPlace(context, id, placed, parts, "Export and lay out again.", true);
+            return;
+        }
+
         if (!definition.nested)
         {
             reportFeatureInfo(context, id, "Press Nest to lay out " ~ size(parts) ~ (size(parts) == 1 ? " part." : " different parts."));
@@ -1784,14 +1850,14 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         nestPlace(context, id, definition, parts, "Press Nest again.", false);
     }, { "pick" : NestPick.PICK, "thickness" : 6 * millimeter, "leaveOut" : qNothing(), "items" : [], "byOutline" : true, "margin" : 10 * millimeter, "distance" : 7 * millimeter, "grain" : NestGrain.WIDTH,
          "corner" : qNothing(), "outlines" : true, "stock" : false, "nested" : false, "nestedWidth" : 0, "nestedHeight" : 0,
-         "nestedMargin" : 0, "nestedDistance" : 0, "placements" : [] });
+         "nestedMargin" : 0, "nestedDistance" : 0, "placements" : [], "runner" : NestRunner.LOCAL, "forTool" : "", "layout" : "", "exported" : [] });
 
-// ---- External Nest: the parts go out as text, a layout made elsewhere comes back ----
+// ---- the External tab: the parts go out as text, a layout made elsewhere comes back ----
 //
 // Export writes the parts as JSON for another layout tool; the layout it returns is pasted back as JSON
 // and applied on every rebuild, with the same checks as Nest: a part that changed since the export,
 // lies outside the margins or comes too close to another is parked with a warning. The format is in
-// README.md ("External Nest"). Each text box holds up to 100,000 characters (Onshape refuses a
+// README.md ("External tab"). Each text box holds up to 100,000 characters (Onshape refuses a
 // MaxLength of 1,000,000, and needs it written as a number, not a constant).
 
 // Micrometres as millimetres with at most two decimals.
@@ -2077,61 +2143,3 @@ export function nestReadLayout(context is Context, definition is map, parts is a
     }
     return placements;
 }
-
-annotation { "Feature Type Name" : "External Nest",
-        "Feature Type Description" : "Lays flat parts on sheets by a layout made in another tool. Pick parts, press <b>Export</b>, " ~
-        "copy the text into the layout tool, and paste its layout back.",
-        "Editing Logic Function" : "nestExternalEditLogic" }
-export const externalNest = defineFeature(function(context is Context, id is Id, definition is map)
-    precondition
-    {
-        nestPartsPredicate(definition);
-
-        annotation { "Name" : "Distance between parts", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE,
-                    "Description" : "The smallest gap between parts. The exported distance adds a little room for curves." }
-        isLength(definition.distance, NEST_DISTANCE);
-
-        nestSheetPredicate(definition);
-
-        annotation { "Name" : "Export" }
-        isButton(definition.exportParts);
-
-        annotation { "Name" : "Exported parts", "MaxLength" : 100000,
-                    "Description" : "Filled by Export. Copy it into the layout tool." }
-        definition.forTool is string;
-
-        annotation { "Name" : "Layout", "MaxLength" : 100000,
-                    "Description" : "Paste the layout tool's answer here." }
-        definition.layout is string;
-
-        annotation { "Name" : "Exported", "Item name" : "part", "UIHint" : UIHint.ALWAYS_HIDDEN }
-        definition.exported is array;
-        for (var e in definition.exported)
-        {
-            annotation { "Name" : "Id", "UIHint" : UIHint.ALWAYS_HIDDEN }
-            e.exportedId is string;
-            annotation { "Name" : "Part", "Filter" : EntityType.BODY, "UIHint" : UIHint.ALWAYS_HIDDEN }
-            e.exportedPart is Query;
-            annotation { "Name" : "W", "UIHint" : UIHint.ALWAYS_HIDDEN }
-            isInteger(e.exportedW, NEST_INT);
-            annotation { "Name" : "H", "UIHint" : UIHint.ALWAYS_HIDDEN }
-            isInteger(e.exportedH, NEST_INT);
-            annotation { "Name" : "Area", "UIHint" : UIHint.ALWAYS_HIDDEN }
-            isInteger(e.exportedArea, NEST_INT);
-        }
-    }
-    {
-        const parts = nestParts(context, definition);
-        if (definition.layout == "")
-        {
-            reportFeatureInfo(context, id, definition.forTool == "" ? "Press Export, copy the text into the layout tool, and paste its layout below." :
-                    "Copy the exported text into the layout tool and paste its layout below.");
-            return;
-        }
-        if (size(definition.exported) == 0)
-            throw regenError("Press Export first: the layout needs the exported parts.", ["forTool"]);
-        var placed = mergeMaps(definition, nestSettings(definition));
-        placed.placements = nestReadLayout(context, definition, parts);
-        nestPlace(context, id, placed, parts, "Export and lay out again.", true);
-    }, { "pick" : NestPick.PICK, "thickness" : 6 * millimeter, "leaveOut" : qNothing(), "items" : [], "margin" : 10 * millimeter, "distance" : 10 * millimeter,
-         "grain" : NestGrain.WIDTH, "corner" : qNothing(), "outlines" : true, "stock" : false, "forTool" : "", "layout" : "", "exported" : [] });

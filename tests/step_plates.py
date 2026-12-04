@@ -2,7 +2,7 @@
 
 Usage: python3 -I step_plates.py <file.step> <PREFIX> <out.fs>
 For every solid: its largest planar face's loops (lines, arcs, circles) and its thickness, written as
-const <PREFIX>_<FIRST WORD OF NAME> = { "name", "t", "curves" } with curves [1, line] [2, arc: start, mid, end]
+const <PREFIX>_<NAME IN CAPITALS> = { "name", "t", "curves" } with curves [1, line] [2, arc: start, mid, end]
 [3, circle: centre, radius] in mm, plus plateFromCurves() that rebuilds the solid (it needs drill() from
 nest-test.fs). Needs numpy.
 """
@@ -93,5 +93,5 @@ for name,T,curves in out:
             if c[0]=='L' : items.append('[1, '+', '.join(num(v) for p in c[1:] for v in p)+']')
             elif c[0]=='A': items.append('[2, '+', '.join(num(v) for p in c[1:] for v in p)+']')
             else: items.append('[3, %s, %s, %s]'%(num(c[1][0]),num(c[1][1]),num(c[2])))
-    fs+='const %s_%s = { "name" : "%s", "t" : %s, "curves" : [%s] };\n'%(sys.argv[2],name.split()[0].upper(),name,num(T),', '.join(items))
+    fs+='const %s_%s = { "name" : "%s", "t" : %s, "curves" : [%s] };\n'%(sys.argv[2],re.sub(r'[^A-Z0-9]+','_',name.upper()).strip('_'),name,num(T),', '.join(items))
 open(sys.argv[3],'w').write(fs)

@@ -787,7 +787,7 @@ export function plates()
 
 function extBase(items is array) returns map
 {
-    return mergeMaps(base(items), { "width" : 1000 * MM, "height" : 600 * MM, "forTool" : "", "layout" : "", "exported" : [] });
+    return mergeMaps(base(items), { "width" : 1000 * MM, "height" : 600 * MM, "runner" : NestRunner.EXTERNAL, "forTool" : "", "layout" : "", "exported" : [] });
 }
 
 // The id a part goes by: its name, with double quotes made single.
@@ -843,15 +843,15 @@ function ringArea(flat is array) returns number
 
 function exportOf(context is Context, d is map) returns map
 {
-    return nestExternalEditLogic(context, newId() + "x", d, d, false, {}, qNothing(), "exportParts");
+    return nestEditLogic(context, newId() + "x", d, d, false, {}, qNothing(), "exportParts");
 }
 
-// Runs External Nest with a layout; returns its warning, or "error" when it fails.
+// Runs Nest on the External tab with a layout; returns its warning, or "error" when it fails.
 function runExternal(context is Context, id is Id, d is map) returns string
 {
     try silent
     {
-        externalNest(context, id, d);
+        nest(context, id, d);
     }
     if (featureHasError(context, id))
         return "error: " ~ getFeatureError(context, id);
@@ -869,6 +869,7 @@ export function external()
         const s = extScene(context);
         var d = extBase([item(s[0], 2), item(s[1], 2), item(s[2], 3)]);
         d.byOutline = true;
+        d.runner = NestRunner.LOCAL;
         const nested = press(context, d);
         nest(context, newId() + "n", nested);
         expected = corners(context);
@@ -903,6 +904,23 @@ export function external()
     d.layout = layout;
     var id = newId() + "e";
     check(runExternal(context, id, d) == "", "layout: applied without a warning");
+    {
+        // One feature, two tabs: settings and the Local layout stay when the tab changes.
+        const c = newContext();
+        const t = extScene(c);
+        var local = press(c, mergeMaps(extBase([item(t[1], 2)]), { "runner" : NestRunner.LOCAL }));
+        var outside = mergeMaps(local, { "runner" : NestRunner.EXTERNAL, "distance" : 12 * MM });
+        outside = nestEditLogic(c, newId() + "x", local, outside, false, {}, qNothing(), "");
+        check(outside.placements == local.placements && outside.nestedDistance == local.nestedDistance, "tabs: a new distance on the External tab does not nest again");
+        outside = exportOf(c, outside);
+        check(parseJson(outside.forTool).distance >= 12, "tabs: Export uses the distance set on the External tab");
+        const back = nestEditLogic(c, newId() + "x", outside, mergeMaps(outside, { "runner" : NestRunner.LOCAL }), false, {}, qNothing(), "");
+        check(back.placements == local.placements && back.forTool == outside.forTool, "tabs: back on Local, the layout and the export are kept");
+        const warning = runExternal(c, newId() + "l", back);
+        println("back on Local: " ~ warning);
+        check(match(warning, ".*[Dd]istance.*").hasMatch, "tabs: Local keeps its stored layout and says the distance changed");
+        check(runExternal(c, newId() + "m", mergeMaps(back, { "distance" : 7 * MM })) == "", "tabs: Local applies its stored layout");
+    }
     check(corners(context) == expected, "layout: the same as Nest's");
     leastDistance(context, mergeMaps(d, { "distance" : 7 * MM }), "layout");
 
@@ -946,10 +964,10 @@ export function external()
     }
 
     {
-        // A part Nest placed can be laid out again by External Nest: the later feature wins.
+        // A part one Nest placed can be laid out again by another on the External tab: the later feature wins.
         const c = newContext();
         const t = extScene(c);
-        nest(c, newId() + "n", press(c, extBase([item(t[1], 1)])));
+        nest(c, newId() + "n", press(c, mergeMaps(extBase([item(t[1], 1)]), { "runner" : NestRunner.LOCAL })));
         var e = exportOf(c, extBase([item(t[1], 1)]));
         e.layout = "[{\"id\" : \"" ~ nameOf(c, t[1]) ~ "\", \"x\" : 300, \"y\" : 200}]";
         check(runExternal(c, newId() + "e", e) == "" && abs(boxOf(c, t[1]).minCorner[0] / MM - 300) < 1e-3, "layout: a part already nested is placed again");

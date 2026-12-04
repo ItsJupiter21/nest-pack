@@ -29,10 +29,11 @@ into a Feature Studio. Derive the parts into a separate Part Studio first: Nest 
 
 Not yet: parts in holes, other angles. Placements already hold any angle for that.
 
-## External Nest
+## External tab
 
-A second feature in the same Feature Studio, for laying parts out in any other tool (a web page, SVGnest, your own
-app). It picks parts and the sheet like Nest, then:
+Nest has two tabs at the top: **Local** (the feature packs the parts, as above) and **External**, for laying parts out
+in any other tool (a web page, SVGnest, your own app). Parts, distance and sheet are shared: switching tabs keeps them,
+and keeps each tab's own layout. On the External tab, Fit by outline and the Nest button give way to:
 
 1. **Export** fills *Exported parts* with JSON. Copy it into the tool.
 2. Paste the tool's answer into *Layout*. It is applied on every rebuild. These are errors (the feature fails, nothing
@@ -89,7 +90,7 @@ taken in turn. `sheet` defaults to 0, `angle` to 0. Parts left out of the layout
     fsrun run tests/nest-test.fs --import-root . --entry shapes --steps 900000000 --step /tmp/nest.step   # hollows, grain, odd sides
     fsrun run tests/nest-test.fs --import-root . --entry plates --steps 900000000 --step /tmp/nest.step   # Jupiter's side plates
     fsrun run tests/nest-test.fs --import-root . --entry speed --step /tmp/nest.step    # 30 shaped parts
-    fsrun run tests/nest-test.fs --import-root . --entry external --steps 900000000 --step /tmp/nest.step # External Nest
+    fsrun run tests/nest-test.fs --import-root . --entry external --steps 900000000 --step /tmp/nest.step # External tab
     fsrun run tests/nest-test.fs --import-root . --entry sean --steps 900000000 --step /tmp/nest.step     # Sean's plates
 
 Sean's plates come from `tests/data/sean-plates.step` through `tests/step_plates.py` (any flat plates from an Onshape
@@ -117,5 +118,5 @@ remembered values are only checked in Onshape (list below).
    rebuild: nothing moves (the stored rows hold parts found by the feature, not picked by hand).
 10. Fit by outline: side plates lie in each other's hollows; no warning may show right after pressing Nest; how long the
     button takes with 30 parts (here 4 s more than without it; 120 parts: 7 s more), and the rebuild time (interlocked pairs are measured), 1 s here for 30 parts.
-11. External Nest: Export, then copy the text out of the box (about 4,000 characters for six side plates: does the
+11. External tab: switch tabs back and forth (settings stay). Export, then copy the text out of the box (about 4,000 characters for six side plates: does the
     box hold it, and does it copy whole?). Paste a layout back; change a part and see it parked.
