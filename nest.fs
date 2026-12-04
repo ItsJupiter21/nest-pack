@@ -1479,8 +1479,6 @@ function nestParts(context is Context, definition is map) returns array
         const body = evaluateQuery(context, item.part)[0];
         if (isIn(body, bodies))
             throw regenError("A part is listed twice. Use Copies instead.", ["items"], body);
-        if (getAttribute(context, { "entity" : body, "name" : NEST_ATTRIBUTE }) != undefined)
-            throw regenError("A part is already placed by another Nest feature.", ["items"], body);
         const flat = nestFlat(context, item);
         if (flat.error != undefined)
             throw regenError("The highlighted part " ~ flat.error ~ ".", ["items"], body);
@@ -1648,7 +1646,8 @@ function nestPlace(context is Context, id is Id, definition is map, parts is arr
             const sketch = newSketchOnPlane(context, id + ("outline" ~ s), { "sketchPlane" : sheetPlane });
             skRectangle(sketch, "sheet", { "firstCorner" : vector(0, 0) * meter, "secondCorner" : vector(width, height) });
             skSolve(sketch);
-            // Naming a sketch body is not documented, so a refusal only leaves the default name.
+            // Names the sketch's bodies. The sketch's own entry stays "Sketch N": Onshape gives FeatureScript no
+            // way to name it (forum, August 2025).
             try silent
             {
                 setProperty(context, { "entities" : qCreatedBy(id + ("outline" ~ s), EntityType.BODY), "propertyType" : PropertyType.NAME,

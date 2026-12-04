@@ -945,6 +945,16 @@ export function external()
         check(runExternal(c, newId() + "e", e) == "", "layout: a turned part is checked by its own box");
     }
 
+    {
+        // A part Nest placed can be laid out again by External Nest: the later feature wins.
+        const c = newContext();
+        const t = extScene(c);
+        nest(c, newId() + "n", press(c, extBase([item(t[1], 1)])));
+        var e = exportOf(c, extBase([item(t[1], 1)]));
+        e.layout = "[{\"id\" : \"" ~ nameOf(c, t[1]) ~ "\", \"x\" : 300, \"y\" : 200}]";
+        check(runExternal(c, newId() + "e", e) == "" && abs(boxOf(c, t[1]).minCorner[0] / MM - 300) < 1e-3, "layout: a part already nested is placed again");
+    }
+
     // A part that changed since the export is parked; grain is kept.
     {
         const c = newContext();
