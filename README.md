@@ -29,6 +29,49 @@ into a Feature Studio. Derive the parts into a separate Part Studio first: Nest 
 
 Not yet: parts in holes, other angles. Placements already hold any angle for that.
 
+## External Nest
+
+A second feature in the same Feature Studio, for laying parts out in any other tool (a web page, SVGnest, your own
+app). It picks parts and the sheet like Nest, then:
+
+1. **Export** fills *Parts for the layout tool* with JSON. Copy it into the tool.
+2. Paste the tool's answer into *Layout from the layout tool*. It is applied on every rebuild, with Nest's checks: a
+   part that changed since the export, lies past the margins or is closer than the distance to another is parked
+   left of the sheets with a warning. Unknown parts, missing copies or bad JSON are errors.
+
+An app can do the same through the API: read the feature's `forTool` parameter after pressing Export, write
+`layout`.
+
+### Format
+
+Millimetres. **y points up** (SVG points down: flip it). Sheets and copies count from 0.
+
+Exported (`forTool`):
+
+    {"format":"nest-layout 1","units":"mm",
+     "sheet":{"width":1000,"height":600,"margin":10},
+     "distance":10.2,
+     "parts":[{"id":"Side plate","copies":2,"w":618.5,"h":300.89,
+               "outline":[0,0, 594.22,0, ...],
+               "holes":[[139.97,145.64, ...]],
+               "angles":[0,180]}]}
+
+- `outline`: the part seen from above, lying flat with its box's low corner at (0, 0); flat x, y pairs,
+  counterclockwise. Curves are straight pieces. A part whose outline is not one simple loop exports its rectangle.
+- `holes`: clockwise, only holes through the part (never pockets), and only those big enough for the smallest part.
+- `angles`: only for a part that keeps its grain: the angles it may lie at. Without it, any angle.
+- `distance`: the gap the tool must keep between parts. It is the feature's distance plus room for curves drawn as
+  straight pieces and for rounding to 0.01 mm. Parts keep `margin` from the sheet's edges.
+
+Layout (`layout`), either this or just the list:
+
+    {"placements":[{"id":"Side plate","copy":0,"sheet":0,"x":10,"y":10,"angle":0},
+                   {"id":"Side plate","copy":1,"sheet":0,"x":628.5,"y":590,"angle":180}]}
+
+Each part's outline is turned counterclockwise by `angle` degrees about (0, 0), then moved by (`x`, `y`) from the
+sheet's lower left corner (the sheet's own corner, not the margin's). `copy` may be left out: copies are then
+taken in turn. `sheet` defaults to 0, `angle` to 0. Parts left out of the layout are parked.
+
 ## Local test
 
     fsrun run tests/nest-test.fs --import-root . --step /tmp/nest.step                  # layout, pocket side
@@ -40,8 +83,10 @@ Not yet: parts in holes, other angles. Placements already hold any angle for tha
     fsrun run tests/nest-test.fs --import-root . --entry shapes --steps 900000000 --step /tmp/nest.step   # hollows, grain, odd sides
     fsrun run tests/nest-test.fs --import-root . --entry plates --steps 900000000 --step /tmp/nest.step   # Jupiter's side plates
     fsrun run tests/nest-test.fs --import-root . --entry speed --step /tmp/nest.step    # 30 shaped parts
+    fsrun run tests/nest-test.fs --import-root . --entry external --steps 900000000 --step /tmp/nest.step # External Nest
 
-(fsrun: `~/Projects/local-featurescript`, `cargo build --release --features occt --bin fsrun`.) Each prints `ok:` lines
+(fsrun: `~/Projects/local-featurescript`, `cargo build --release --features occt --bin fsrun`. The external test needs
+`parseJson`, which fsrun has from its `strings` branch on.) Each prints `ok:` lines
 and stops at the first `FAILED`. Tests call the editing logic directly, so the button, hidden parameters and the
 remembered values are only checked in Onshape (list below).
 
@@ -62,3 +107,5 @@ remembered values are only checked in Onshape (list below).
    rebuild: nothing moves (the stored rows hold parts found by the feature, not picked by hand).
 10. Fit by outline: side plates lie in each other's hollows; no warning may show right after pressing Nest; how long the
     button takes with 30 parts (here 4 s more than without it; 120 parts: 7 s more), and the rebuild time (interlocked pairs are measured), 1 s here for 30 parts.
+11. External Nest: Export, then copy the text out of the box (about 4,000 characters for six side plates: does the
+    box hold it, and does it copy whole?). Paste a layout back; change a part and see it parked.

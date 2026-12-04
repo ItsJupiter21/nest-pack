@@ -782,3 +782,193 @@ export function plates()
         }
     return context;
 }
+
+// ---- External Nest. Run with --entry external. ----
+
+function extBase(items is array) returns map
+{
+    return mergeMaps(base(items), { "width" : 1000 * MM, "height" : 600 * MM, "forTool" : "", "layout" : "", "exported" : [] });
+}
+
+// The id a part goes by: its name, with double quotes made single.
+function nameOf(context is Context, body is Query) returns string
+{
+    return replace(getProperty(context, { "entity" : body, "propertyType" : PropertyType.NAME }), "\"", "'");
+}
+
+// Side plates, a plate with a hole through it and a pocket, and discs; all 12 mm.
+function extScene(context is Context) returns array
+{
+    const holes = [[285.7, 141.7875], [390.7, 141.7875], [503.283, 76.7875], [594.216, 24.2875]];
+    const plate = prism(context, newId() + "plate", rect(200, 100), 12, [[10, 10, 90, 90, 4], [110, 10, 190, 90, 13]], identityTransform());
+    const parts = [sidePlate(context, newId() + "side", holes, 32), plate, disc(context, newId() + "disc", 20, 12)];
+    const names = ["Side plate", "Plate \"A\"", "Disc"];
+    for (var i = 0; i < 3; i += 1)
+        setProperty(context, { "entities" : parts[i], "propertyType" : PropertyType.NAME, "value" : names[i] });
+    return parts;
+}
+
+// The layout, as a layout tool would send it, of a definition's placements.
+function layoutOf(context is Context, placements is array) returns string
+{
+    var text = "";
+    for (var p in placements)
+        text = text ~ (text == "" ? "" : ", ") ~ "{\"id\" : \"" ~ nameOf(context, p.placedPart) ~ "\", \"copy\" : " ~ p.copy ~ ", \"sheet\" : " ~ p.sheet ~
+            ", \"x\" : " ~ p.x / 1000 ~ ", \"y\" : " ~ p.y / 1000 ~ ", \"angle\" : " ~ p.angle / 1000 ~ "}";
+    return "{\"placements\" : [" ~ text ~ "]}";
+}
+
+function corners(context is Context) returns array
+{
+    var all = [];
+    for (var b in placed(context))
+    {
+        const bb = boxOf(context, b);
+        all = append(all, [roundToPrecision(bb.minCorner[0] / MM, 3), roundToPrecision(bb.minCorner[1] / MM, 3), roundToPrecision(bb.maxCorner[0] / MM, 3)]);
+    }
+    return sort(all, function(a, b) { return a[0] != b[0] ? a[0] - b[0] : (a[1] != b[1] ? a[1] - b[1] : a[2] - b[2]); });
+}
+
+// Twice the signed area of a loop given as flat x, y pairs.
+function ringArea(flat is array) returns number
+{
+    var area = 0;
+    for (var i = 0; i < size(flat); i += 2)
+    {
+        const n = (i + 2) % size(flat);
+        area += flat[i] * flat[n + 1] - flat[n] * flat[i + 1];
+    }
+    return area;
+}
+
+function exportOf(context is Context, d is map) returns map
+{
+    return nestExternalEditLogic(context, newId() + "x", d, d, false, {}, qNothing(), "exportParts");
+}
+
+// Runs External Nest with a layout; returns its warning, or "error" when it fails.
+function runExternal(context is Context, id is Id, d is map) returns string
+{
+    try silent
+    {
+        externalNest(context, id, d);
+    }
+    if (featureHasError(context, id))
+        return "error: " ~ getFeatureError(context, id);
+    const warning = getFeatureWarning(context, id);
+    return warning == undefined ? "" : warning;
+}
+
+export function external()
+{
+    // The same layout as Nest's, sent through the text.
+    var layout = "";
+    var expected = [];
+    {
+        const context = newContext();
+        const s = extScene(context);
+        var d = extBase([item(s[0], 2), item(s[1], 2), item(s[2], 3)]);
+        d.byOutline = true;
+        const nested = press(context, d);
+        nest(context, newId() + "n", nested);
+        expected = corners(context);
+        layout = layoutOf(context, nested.placements);
+    }
+    const context = newContext();
+    const s = extScene(context);
+    var d = extBase([item(s[0], 2), item(s[1], 2), item(s[2], 3)]);
+    d = exportOf(context, d);
+    println("exported " ~ length(d.forTool) ~ " characters");
+    const sent = parseJson(d.forTool);
+    check(sent.format == "nest-layout 1" && sent.sheet.width == 1000 && sent.sheet.margin == 10 && size(sent.parts) == 3, "export: sheet and parts");
+    check(sent.distance >= 7.02 && sent.distance < 7.3, "export: distance with room for curves (" ~ sent.distance ~ ")");
+    var byId = {};
+    for (var p in sent.parts)
+        byId[p.id] = p;
+    const plate = byId[nameOf(context, s[1])];
+    check(plate.copies == 2 && plate.w == 200 && plate.h == 100 && size(plate.outline) == 8, "export: the plate's outline");
+    check(plate.holes != undefined && size(plate.holes) == 1 && size(plate.holes[0]) == 8, "export: the hole through it, not the pocket");
+    const side = byId[nameOf(context, s[0])];
+    check(side.angles == undefined && size(side.holes) == 1 && size(side.outline) > 20, "export: side plate outline, only the hole big enough for a part");
+    var turns = true;
+    for (var p in sent.parts)
+    {
+        turns = turns && ringArea(p.outline) > 0;
+        for (var hole in (p.holes == undefined ? [] : p.holes))
+            turns = turns && ringArea(hole) < 0;
+    }
+    check(turns, "export: outlines run counterclockwise, holes clockwise");
+    check(size(d.exported) == 3, "export: sizes kept");
+
+    d.layout = layout;
+    var id = newId() + "e";
+    check(runExternal(context, id, d) == "", "layout: applied without a warning");
+    check(corners(context) == expected, "layout: the same as Nest's");
+    leastDistance(context, mergeMaps(d, { "distance" : 7 * MM }), "layout");
+
+    // Problems in the layout.
+    const name = nameOf(context, s[2]);
+    const one = function(text) {
+            const c = newContext();
+            const t = extScene(c);
+            var e = exportOf(c, extBase([item(t[0], 2), item(t[1], 2), item(t[2], 3)]));
+            e.layout = text;
+            return runExternal(c, newId() + "e", e);
+        };
+    const at = function(copy, x, y, angle) { return "{\"id\" : \"" ~ name ~ "\", \"copy\" : " ~ copy ~ ", \"x\" : " ~ x ~ ", \"y\" : " ~ y ~ ", \"angle\" : " ~ angle ~ "}"; };
+    check(one("{\"placements\" : [" ~ at(0, 100, 100, 0) ~ "]}") != "", "layout: parts left out are parked");
+    check(match(one("[" ~ at(0, 100, 100, 0) ~ "," ~ at(1, 100, 100, 0) ~ "]"), ".*closer than the distance.*").hasMatch, "layout: overlapping parts are parked");
+    check(match(one("[" ~ at(0, 5, 100, 0) ~ "]"), ".*outside the sheet margins.*").hasMatch, "layout: past the margin is parked");
+    check(match(one("{bad"), "error: .*not valid JSON.*").hasMatch, "layout: not JSON is an error");
+    check(match(one("[" ~ at(3, 100, 100, 0) ~ "]"), "error: .*copy 3 of.*numbered from 0.*").hasMatch, "layout: a copy that does not exist is an error");
+    check(match(one("[" ~ at(0, 100, 100, 0) ~ "," ~ at(0, 300, 100, 0) ~ "]"), "error: .*twice.*").hasMatch, "layout: the same copy twice is an error");
+    check(match(one("[{\"id\" : \"nobody\", \"x\" : 1, \"y\" : 1}]"), "error: .*not one of the parts.*").hasMatch, "layout: an unknown part is an error");
+    check(match(one("[{\"id\" : \"" ~ name ~ "\", \"x\" : \"1\", \"y\" : 1}]"), "error: .*needs to be a number.*").hasMatch, "layout: a position that is not a number is an error");
+
+    // Without copy numbers the copies are taken in turn; any angle works.
+    {
+        const c = newContext();
+        const t = extScene(c);
+        var e = exportOf(c, extBase([item(t[1], 2)]));
+        const plateName = nameOf(c, t[1]);
+        e.layout = "[{\"id\" : \"" ~ plateName ~ "\", \"x\" : 200, \"y\" : 200, \"angle\" : 30}, {\"id\" : \"" ~ plateName ~ "\", \"x\" : 600, \"y\" : 200}]";
+        check(runExternal(c, newId() + "e", e) == "", "layout: copies in turn, at 30 degrees");
+        const bb = boxOf(c, t[1]);
+        check(abs(bb.minCorner[0] / MM - (200 - 100 * sin(30 * degree))) < 1e-3 && abs(bb.minCorner[1] / MM - 200) < 1e-3, "layout: turned about its corner, then moved");
+    }
+    {
+        // A disc turned 45 degrees: its turned square reaches past the margins, the disc itself does not.
+        const c = newContext();
+        const t = extScene(c);
+        var e = exportOf(c, extBase([item(t[2], 1)]));
+        e.layout = "[{\"id\" : \"" ~ nameOf(c, t[2]) ~ "\", \"x\" : 31, \"y\" : 2, \"angle\" : 45}]";
+        check(runExternal(c, newId() + "e", e) == "", "layout: a turned part is checked by its own box");
+    }
+
+    // A part that changed since the export is parked; grain is kept.
+    {
+        const c = newContext();
+        const t = extScene(c);
+        var e = exportOf(c, extBase([item(t[1], 1)]));
+        e.exported[0].exportedW += 1000;
+        e.layout = "[{\"id\" : \"" ~ nameOf(c, t[1]) ~ "\", \"x\" : 100, \"y\" : 100}]";
+        check(match(runExternal(c, newId() + "e", e), ".*new or changed.*").hasMatch, "layout: a part changed since the export is parked");
+    }
+    for (var angle in [90, 180])
+    {
+        const c = newContext();
+        const t = extScene(c);
+        var g = extBase([item(t[1], 1)]);
+        g.items[0].keepGrain = true;
+        g.items[0].grainEdge = shortEdge(c, t[1]);
+        g = exportOf(c, g);
+        check(match(g.forTool, ".*\"angles\":\\[0,180\\].*").hasMatch, "export: grain gives the angles");
+        g.layout = "[{\"id\" : \"" ~ nameOf(c, t[1]) ~ "\", \"x\" : 400, \"y\" : 300, \"angle\" : " ~ angle ~ "}]";
+        const result = runExternal(c, newId() + "g", g);
+        if (angle == 90)
+            check(match(result, "error: .*keeps its grain.*").hasMatch, "layout: grain refuses a quarter turn");
+        else
+            check(result == "", "layout: grain allows a half turn");
+    }
+    return context;
+}
