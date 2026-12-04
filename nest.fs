@@ -2039,9 +2039,10 @@ function nestRing(walked is array, counterclockwise is boolean, centers is array
             const vy = p[3] - c[1];
             turn = atan2(ux * vy - uy * vx, ux * vx + uy * vy) / radian;
         }
-        if (start != undefined && (a != arc || abs(sweep + turn) > PI + 1e-9))
+        // Ends snapped together (nestSnap, 5 micrometres) can make a half circle measure a little more.
+        if (start != undefined && (a != arc || abs(sweep + turn) > PI + 0.01))
         {
-            points = append(points, [start[0], start[1], tan(0.25 * sweep * radian)]);
+            points = append(points, [start[0], start[1], tan(0.25 * clamp(sweep, -PI, PI) * radian)]);
             start = undefined;
         }
         if (p == undefined)
