@@ -68,6 +68,9 @@ Layout (`layout`), either this or just the list:
     {"placements":[{"id":"Side plate","copy":0,"sheet":0,"x":10,"y":10,"angle":0},
                    {"id":"Side plate","copy":1,"sheet":0,"x":628.5,"y":590,"angle":180}]}
 
+Samples: `doc/external-sample-export.json` (Jupiter's side plate, a plate with a hole and a pocket, a disc; 1000 x 600
+sheet, distance 10) and `doc/external-sample-layout.json` (Nest's own layout of them, as a layout tool would send it).
+
 Each part's outline is turned counterclockwise by `angle` degrees about (0, 0), then moved by (`x`, `y`) from the
 sheet's lower left corner (the sheet's own corner, not the margin's). `copy` may be left out: copies are then
 taken in turn. `sheet` defaults to 0, `angle` to 0. Parts left out of the layout are parked.
