@@ -1867,7 +1867,8 @@ function nestRing(walked is array, counterclockwise is boolean) returns array
     return reversed;
 }
 
-// The name each part goes by in the exported text and the layout: its own name, made unique.
+// The name each part goes by in the exported text and the layout: its own name, made unique. Only for
+// Export (editing logic): Onshape refuses getProperty while a feature rebuilds.
 function nestIds(context is Context, parts is array) returns array
 {
     var ids = [];
@@ -1953,7 +1954,7 @@ export function nestExport(context is Context, definition is map) returns map
         texts = append(texts, "{\"id\":\"" ~ ids[i] ~ "\",\"copies\":" ~ part.item.copies ~ ",\"w\":" ~ nestMm(part.flat.w) ~ ",\"h\":" ~ nestMm(part.flat.h) ~
                     (angles == undefined ? "" : ",\"angles\":[" ~ angles[0] ~ "," ~ angles[1] ~ "]") ~
                     ",\"outline\":" ~ nestJsonPoints(loops.outer) ~ (holes == "" ? "" : ",\"holes\":[" ~ holes ~ "]") ~ "}");
-        sizes = append(sizes, { "exportedId" : ids[i], "exportedW" : part.flat.w, "exportedH" : part.flat.h,
+        sizes = append(sizes, { "exportedId" : ids[i], "exportedPart" : part.body, "exportedW" : part.flat.w, "exportedH" : part.flat.h,
                     "exportedArea" : nestFootprint(context, part.body, part.flat) });
     }
     // The distance the tool keeps: the real one, plus room for curves drawn as straight pieces and for
@@ -2000,29 +2001,39 @@ export function nestReadLayout(context is Context, definition is map, parts is a
     const list = data is array ? data : (data is map ? data.placements : undefined);
     if (!(list is array))
         throw regenError("The layout needs a \"placements\" list.", ["layout"]);
-    const ids = nestIds(context, parts);
+    // Which part each id stands for. Export stored the parts with their ids: Onshape does not let a
+    // feature read part names while it rebuilds.
+    var ids = makeArray(size(parts), undefined);
+    var exported = makeArray(size(parts), undefined);
     var index = {};
-    for (var i = 0; i < size(ids); i += 1)
-        index[ids[i]] = i;
-    var exported = {};
     for (var e in definition.exported)
-        exported[e.exportedId] = e;
+    {
+        const found = e.exportedPart == undefined ? [] : evaluateQuery(context, e.exportedPart);
+        for (var i = 0; i < size(parts); i += 1)
+            if (size(found) > 0 && found[0] == parts[i].body && ids[i] == undefined)
+            {
+                ids[i] = e.exportedId;
+                exported[i] = e;
+                index[e.exportedId] = i;
+            }
+    }
     // Parts new or changed since the export: the layout was made for other shapes.
     var changed = [];
     var names = "";
     for (var i = 0; i < size(parts); i += 1)
     {
-        const before = exported[ids[i]];
+        const before = exported[i];
         if (before == undefined || abs(before.exportedW - parts[i].flat.w) > NEST_TOLERANCE || abs(before.exportedH - parts[i].flat.h) > NEST_TOLERANCE ||
             (before.exportedArea != undefined && before.exportedArea != 0 &&
                 abs(before.exportedArea - nestFootprint(context, parts[i].body, parts[i].flat)) > max(2, before.exportedArea * 1e-6)))
         {
             changed = append(changed, parts[i].body);
-            names = names ~ (names == "" ? "" : ", ") ~ "\"" ~ ids[i] ~ "\"";
+            if (ids[i] != undefined)
+                names = names ~ (names == "" ? "" : ", ") ~ "\"" ~ ids[i] ~ "\"";
         }
     }
     if (size(changed) > 0)
-        throw regenError((size(changed) == 1 ? "A part is" : size(changed) ~ " parts are") ~ " new or changed since Export: " ~ names ~
+        throw regenError((size(changed) == 1 ? "A part is" : size(changed) ~ " parts are") ~ " new or changed since Export" ~ (names == "" ? "" : ": " ~ names) ~
                     ". Export and lay out again.", ["layout"], qUnion(changed));
     var used = {};
     var next = makeArray(size(parts), 0);
@@ -2099,6 +2110,8 @@ export const externalNest = defineFeature(function(context is Context, id is Id,
         {
             annotation { "Name" : "Id", "UIHint" : UIHint.ALWAYS_HIDDEN }
             e.exportedId is string;
+            annotation { "Name" : "Part", "Filter" : EntityType.BODY, "UIHint" : UIHint.ALWAYS_HIDDEN }
+            e.exportedPart is Query;
             annotation { "Name" : "W", "UIHint" : UIHint.ALWAYS_HIDDEN }
             isInteger(e.exportedW, NEST_INT);
             annotation { "Name" : "H", "UIHint" : UIHint.ALWAYS_HIDDEN }
