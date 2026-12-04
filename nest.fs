@@ -1764,9 +1764,8 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
 // Export writes the parts as JSON for another layout tool; the layout it returns is pasted back as JSON
 // and applied on every rebuild, with the same checks as Nest: a part that changed since the export,
 // lies outside the margins or comes too close to another is parked with a warning. The format is in
-// README.md ("External Nest").
-
-const NEST_TEXT_LENGTH = 1000000;
+// README.md ("External Nest"). Each text box holds up to 100,000 characters (Onshape refuses a
+// MaxLength of 1,000,000, and needs it written as a number, not a constant).
 
 // Micrometres as millimetres with at most two decimals.
 function nestMm(um is number) returns string
@@ -2029,11 +2028,11 @@ export const externalNest = defineFeature(function(context is Context, id is Id,
         annotation { "Name" : "Export" }
         isButton(definition.exportParts);
 
-        annotation { "Name" : "Parts for the layout tool", "MaxLength" : NEST_TEXT_LENGTH,
+        annotation { "Name" : "Parts for the layout tool", "MaxLength" : 100000,
                     "Description" : "Filled by Export. Copy it into the layout tool." }
         definition.forTool is string;
 
-        annotation { "Name" : "Layout from the layout tool", "MaxLength" : NEST_TEXT_LENGTH,
+        annotation { "Name" : "Layout from the layout tool", "MaxLength" : 100000,
                     "Description" : "Paste the layout tool's answer here." }
         definition.layout is string;
 

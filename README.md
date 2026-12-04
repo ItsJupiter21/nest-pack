@@ -39,7 +39,7 @@ app). It picks parts and the sheet like Nest, then:
    part that changed since the export, lies past the margins or is closer than the distance to another is parked
    left of the sheets with a warning. Unknown parts, missing copies or bad JSON are errors.
 
-An app can do the same through the API: read the feature's `forTool` parameter after pressing Export, write
+Each box holds up to 100,000 characters (six side plates take about 4,000). An app can do the same through the API: read the feature's `forTool` parameter after pressing Export, write
 `layout`.
 
 ### Format
