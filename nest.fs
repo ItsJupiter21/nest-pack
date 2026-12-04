@@ -1728,7 +1728,8 @@ function nestPlace(context is Context, id is Id, definition is map, parts is arr
 annotation { "Feature Type Name" : "Nest",
         "Feature Type Description" : "Lays flat parts on sheets for cutting. Pick parts, set the sheet and press <b>Nest</b>. " ~
         "The layout stays as it is until Nest is pressed again, so rebuilding does not disturb CAM. " ~
-        "On the <b>External</b> tab, <b>Export</b> the parts to another layout tool and paste its layout back.",
+        "On the <b>External</b> tab, <b>Export</b> the parts to another layout tool and paste its layout back. " ~
+        "A layout tool made for it: https://itsjupiter21.github.io/4481-cnc-web/#nest",
         "Editing Logic Function" : "nestEditLogic" }
 export const nest = defineFeature(function(context is Context, id is Id, definition is map)
     precondition
@@ -1763,7 +1764,7 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
             isButton(definition.exportParts);
 
             annotation { "Name" : "Exported parts", "MaxLength" : 100000,
-                        "Description" : "Filled by Export. Copy it into the layout tool." }
+                        "Description" : "Filled by Export. Copy it into the layout tool, such as https://itsjupiter21.github.io/4481-cnc-web/#nest" }
             definition.forTool is string;
 
             annotation { "Name" : "Layout", "MaxLength" : 100000,
@@ -1829,8 +1830,8 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         {
             if (definition.layout == "")
             {
-                reportFeatureInfo(context, id, definition.forTool == "" ? "Press Export, copy the text into the layout tool, and paste its layout below." :
-                        "Copy the exported text into the layout tool and paste its layout below.");
+                reportFeatureInfo(context, id, definition.forTool == "" ? "Press Export, copy the text into a layout tool (such as itsjupiter21.github.io/4481-cnc-web/#nest), and paste its layout below." :
+                        "Copy the exported text into a layout tool (such as itsjupiter21.github.io/4481-cnc-web/#nest) and paste its layout below.");
                 return;
             }
             if (size(definition.exported) == 0)
