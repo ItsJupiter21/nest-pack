@@ -916,9 +916,9 @@ export function external()
             return runExternal(c, newId() + "e", e);
         };
     const at = function(copy, x, y, angle) { return "{\"id\" : \"" ~ name ~ "\", \"copy\" : " ~ copy ~ ", \"x\" : " ~ x ~ ", \"y\" : " ~ y ~ ", \"angle\" : " ~ angle ~ "}"; };
-    check(one("{\"placements\" : [" ~ at(0, 100, 100, 0) ~ "]}") != "", "layout: parts left out are parked");
-    check(match(one("[" ~ at(0, 100, 100, 0) ~ "," ~ at(1, 100, 100, 0) ~ "]"), ".*closer than the distance.*").hasMatch, "layout: overlapping parts are parked");
-    check(match(one("[" ~ at(0, 5, 100, 0) ~ "]"), ".*outside the sheet margins.*").hasMatch, "layout: past the margin is parked");
+    check(match(one("{\"placements\" : [" ~ at(0, 100, 100, 0) ~ "]}"), ".*not in the layout.*").hasMatch, "layout: parts left out are parked, with a warning");
+    check(match(one("[" ~ at(0, 100, 100, 0) ~ "," ~ at(1, 100, 100, 0) ~ "]"), "error: .*closer than the distance.*").hasMatch, "layout: overlapping parts are an error");
+    check(match(one("[" ~ at(0, 5, 100, 0) ~ "]"), "error: .*outside the sheet margins.*").hasMatch, "layout: past the margin is an error");
     check(match(one("{bad"), "error: .*not valid JSON.*").hasMatch, "layout: not JSON is an error");
     check(match(one("[" ~ at(3, 100, 100, 0) ~ "]"), "error: .*copy 3 of.*numbered from 0.*").hasMatch, "layout: a copy that does not exist is an error");
     check(match(one("[" ~ at(0, 100, 100, 0) ~ "," ~ at(0, 300, 100, 0) ~ "]"), "error: .*twice.*").hasMatch, "layout: the same copy twice is an error");
@@ -955,14 +955,31 @@ export function external()
         check(runExternal(c, newId() + "e", e) == "" && abs(boxOf(c, t[1]).minCorner[0] / MM - 300) < 1e-3, "layout: a part already nested is placed again");
     }
 
-    // A part that changed since the export is parked; grain is kept.
+    {
+        // The outline changed within the same box: a notch cut in a corner after the export.
+        const c = newContext();
+        const t = extScene(c);
+        var e = exportOf(c, extBase([item(t[1], 1)]));
+        fCuboid(c, newId() + "notch", { "corner1" : vector(-1, -1, -1) * MM, "corner2" : vector(20, 20, 13) * MM });
+        opBoolean(c, newId() + "cut", { "tools" : qCreatedBy(newId() + "notch", EntityType.BODY), "targets" : t[1], "operationType" : BooleanOperationType.SUBTRACTION });
+        e.layout = "[{\"id\" : \"" ~ nameOf(c, t[1]) ~ "\", \"x\" : 100, \"y\" : 100}]";
+        check(match(runExternal(c, newId() + "e", e), "error: .*new or changed since Export.*").hasMatch, "layout: a part whose outline changed in the same box is an error");
+        // A pocket deepened after the export does not matter.
+        var f = exportOf(c, extBase([item(t[1], 1)]));
+        fCuboid(c, newId() + "deeper", { "corner1" : vector(15, 15, 6) * MM, "corner2" : vector(85, 85, 13) * MM });
+        opBoolean(c, newId() + "cut2", { "tools" : qCreatedBy(newId() + "deeper", EntityType.BODY), "targets" : t[1], "operationType" : BooleanOperationType.SUBTRACTION });
+        f.layout = "[{\"id\" : \"" ~ nameOf(c, t[1]) ~ "\", \"x\" : 100, \"y\" : 100}]";
+        check(runExternal(c, newId() + "f", f) == "", "layout: a deeper pocket is not a change");
+    }
+
+    // A part that changed since the export is an error; grain is kept.
     {
         const c = newContext();
         const t = extScene(c);
         var e = exportOf(c, extBase([item(t[1], 1)]));
         e.exported[0].exportedW += 1000;
         e.layout = "[{\"id\" : \"" ~ nameOf(c, t[1]) ~ "\", \"x\" : 100, \"y\" : 100}]";
-        check(match(runExternal(c, newId() + "e", e), ".*new or changed.*").hasMatch, "layout: a part changed since the export is parked");
+        check(match(runExternal(c, newId() + "e", e), "error: .*new or changed since Export.*").hasMatch, "layout: a part whose size changed since the export is an error");
     }
     for (var angle in [90, 180])
     {

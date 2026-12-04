@@ -35,9 +35,11 @@ A second feature in the same Feature Studio, for laying parts out in any other t
 app). It picks parts and the sheet like Nest, then:
 
 1. **Export** fills *Exported parts* with JSON. Copy it into the tool.
-2. Paste the tool's answer into *Layout*. It is applied on every rebuild, with Nest's checks: a
-   part that changed since the export, lies past the margins or is closer than the distance to another is parked
-   left of the sheets with a warning. Unknown parts, missing copies or bad JSON are errors.
+2. Paste the tool's answer into *Layout*. It is applied on every rebuild. These are errors (the feature fails, nothing
+   moves, the parts to fix are highlighted): a part new or changed since Export (its box, or its footprint: the area
+   it stands on, so the outline and holes through it, not pockets), parts closer than the distance, parts past the
+   margins, unknown parts or copies, bad JSON. Parts the layout leaves out are parked left of the sheets with a
+   warning.
 
 Each box holds up to 100,000 characters (six side plates take about 4,000). An app can do the same through the API: read the feature's `forTool` parameter after pressing Export, write
 `layout`.

@@ -1522,7 +1522,7 @@ function nestOffSheet(context is Context, definition is map, body is Query, slot
 // Moves the parts to their placements: definition holds the sheet (nested* values), the placements and the
 // display settings. A part without a usable placement is parked left of the sheets with a warning that
 // ends with "again".
-function nestPlace(context is Context, id is Id, definition is map, parts is array, again is string)
+function nestPlace(context is Context, id is Id, definition is map, parts is array, again is string, strict is boolean)
 {
     var sheets = 0;
     for (var p in definition.placements)
@@ -1616,6 +1616,26 @@ function nestPlace(context is Context, id is Id, definition is map, parts is arr
             else
                 kept = append(kept, { "slot" : slot, "body" : body });
         }
+    // A layout from elsewhere that breaks the rules is an error: nothing moves until it is fixed.
+    if (strict)
+    {
+        var bad = [];
+        var close = 0;
+        var outside = 0;
+        for (var w in waiting)
+        {
+            if (w.clash == true)
+                close += 1;
+            if (w.outside == true)
+                outside += 1;
+            if (w.clash == true || w.outside == true)
+                bad = append(bad, w.body);
+        }
+        if (size(bad) > 0)
+            throw regenError((close == 0 ? "" : close ~ (close == 1 ? " part is" : " parts are") ~ " closer than the distance to another. ") ~
+                        (outside == 0 ? "" : outside ~ (outside == 1 ? " part lies" : " parts lie") ~ " outside the sheet margins. ") ~
+                        "Fix the layout.", ["layout"], qUnion(bad));
+    }
     // Parked left of the first sheet, clear of everything.
     for (var i = 0; i < size(waiting); i += 1)
     {
@@ -1669,7 +1689,7 @@ function nestPlace(context is Context, id is Id, definition is map, parts is arr
     if (tooBig > 0)
         problems = problems ~ tooBig ~ (tooBig == 1 ? " part does" : " parts do") ~ " not fit on a sheet. ";
     if (changed > 0)
-        problems = problems ~ changed ~ (changed == 1 ? " part is" : " parts are") ~ " new or changed. " ~ again ~ " ";
+        problems = problems ~ changed ~ (changed == 1 ? " part is" : " parts are") ~ (strict ? " not in the layout. " : " new or changed. " ~ again ~ " ");
     if (close > 0)
         problems = problems ~ close ~ (close == 1 ? " part is" : " parts are") ~ " closer than the distance to another. " ~ again ~ " ";
     if (outside > 0)
@@ -1761,7 +1781,7 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
             return;
         }
 
-        nestPlace(context, id, definition, parts, "Press Nest again.");
+        nestPlace(context, id, definition, parts, "Press Nest again.", false);
     }, { "pick" : NestPick.PICK, "thickness" : 6 * millimeter, "leaveOut" : qNothing(), "items" : [], "byOutline" : true, "margin" : 10 * millimeter, "distance" : 7 * millimeter, "grain" : NestGrain.WIDTH,
          "corner" : qNothing(), "outlines" : true, "stock" : false, "nested" : false, "nestedWidth" : 0, "nestedHeight" : 0,
          "nestedMargin" : 0, "nestedDistance" : 0, "placements" : [] });
@@ -1872,6 +1892,21 @@ function nestAllowedAngles(lock is number)
     return lock == 0 ? undefined : (lock == 1 ? [0, 180] : [90, 270]);
 }
 
+// The area a part stands on (hundredths of mm2): its faces lying flat on the bottom. It changes with the
+// outline and with holes through the part, not with pockets.
+function nestFootprint(context is Context, body is Query, flat is map) returns number
+{
+    var area = 0 * meter ^ 2;
+    for (var face in evaluateQuery(context, qGeometry(qOwnedByBody(body, EntityType.FACE), GeometryType.PLANE)))
+    {
+        const p = evPlane(context, { "face" : face });
+        const normal = flat.transform.linear * p.normal;
+        if (normal[2] < -1 + 1e-9 && abs((flat.transform * p.origin)[2] / meter) < 1e-5)
+            area += evArea(context, { "entities" : face });
+    }
+    return round(area / millimeter ^ 2 * 100);
+}
+
 // The parts as JSON for a layout tool, and their sizes as exported: { text, sizes }.
 export function nestExport(context is Context, definition is map) returns map
 {
@@ -1918,7 +1953,8 @@ export function nestExport(context is Context, definition is map) returns map
         texts = append(texts, "{\"id\":\"" ~ ids[i] ~ "\",\"copies\":" ~ part.item.copies ~ ",\"w\":" ~ nestMm(part.flat.w) ~ ",\"h\":" ~ nestMm(part.flat.h) ~
                     (angles == undefined ? "" : ",\"angles\":[" ~ angles[0] ~ "," ~ angles[1] ~ "]") ~
                     ",\"outline\":" ~ nestJsonPoints(loops.outer) ~ (holes == "" ? "" : ",\"holes\":[" ~ holes ~ "]") ~ "}");
-        sizes = append(sizes, { "exportedId" : ids[i], "exportedW" : part.flat.w, "exportedH" : part.flat.h });
+        sizes = append(sizes, { "exportedId" : ids[i], "exportedW" : part.flat.w, "exportedH" : part.flat.h,
+                    "exportedArea" : nestFootprint(context, part.body, part.flat) });
     }
     // The distance the tool keeps: the real one, plus room for curves drawn as straight pieces and for
     // rounding the points to 0.01 mm.
@@ -1971,6 +2007,23 @@ export function nestReadLayout(context is Context, definition is map, parts is a
     var exported = {};
     for (var e in definition.exported)
         exported[e.exportedId] = e;
+    // Parts new or changed since the export: the layout was made for other shapes.
+    var changed = [];
+    var names = "";
+    for (var i = 0; i < size(parts); i += 1)
+    {
+        const before = exported[ids[i]];
+        if (before == undefined || abs(before.exportedW - parts[i].flat.w) > NEST_TOLERANCE || abs(before.exportedH - parts[i].flat.h) > NEST_TOLERANCE ||
+            (before.exportedArea != undefined && before.exportedArea != 0 &&
+                abs(before.exportedArea - nestFootprint(context, parts[i].body, parts[i].flat)) > max(2, before.exportedArea * 1e-6)))
+        {
+            changed = append(changed, parts[i].body);
+            names = names ~ (names == "" ? "" : ", ") ~ "\"" ~ ids[i] ~ "\"";
+        }
+    }
+    if (size(changed) > 0)
+        throw regenError((size(changed) == 1 ? "A part is" : size(changed) ~ " parts are") ~ " new or changed since Export: " ~ names ~
+                    ". Export and lay out again.", ["layout"], qUnion(changed));
     var used = {};
     var next = makeArray(size(parts), 0);
     var placements = [];
@@ -2008,9 +2061,6 @@ export function nestReadLayout(context is Context, definition is map, parts is a
             if (abs(a - allowed[0]) > 1e-6 && abs(a - allowed[0] - 180) > 1e-6)
                 throw regenError("\"" ~ e.id ~ "\" keeps its grain, so it may only lie at " ~ allowed[0] ~ " or " ~ allowed[1] ~ " degrees.", ["layout"]);
         }
-        const before = exported[e.id];
-        if (before == undefined || abs(before.exportedW - part.flat.w) > NEST_TOLERANCE || abs(before.exportedH - part.flat.h) > NEST_TOLERANCE)
-            continue;       // changed since the export
         placements = append(placements, { "placedPart" : part.body, "copy" : copy, "sheet" : sheet, "x" : x * 1000, "y" : y * 1000,
                     "angle" : angle * 1000, "w" : part.flat.w, "h" : part.flat.h, "lock" : part.lock });
     }
@@ -2053,6 +2103,8 @@ export const externalNest = defineFeature(function(context is Context, id is Id,
             isInteger(e.exportedW, NEST_INT);
             annotation { "Name" : "H", "UIHint" : UIHint.ALWAYS_HIDDEN }
             isInteger(e.exportedH, NEST_INT);
+            annotation { "Name" : "Area", "UIHint" : UIHint.ALWAYS_HIDDEN }
+            isInteger(e.exportedArea, NEST_INT);
         }
     }
     {
@@ -2067,6 +2119,6 @@ export const externalNest = defineFeature(function(context is Context, id is Id,
             throw regenError("Press Export first: the layout needs the exported parts.", ["forTool"]);
         var placed = mergeMaps(definition, nestSettings(definition));
         placed.placements = nestReadLayout(context, definition, parts);
-        nestPlace(context, id, placed, parts, "Export and lay out again.");
+        nestPlace(context, id, placed, parts, "Export and lay out again.", true);
     }, { "pick" : NestPick.PICK, "thickness" : 6 * millimeter, "leaveOut" : qNothing(), "items" : [], "margin" : 10 * millimeter, "distance" : 10 * millimeter,
          "grain" : NestGrain.WIDTH, "corner" : qNothing(), "outlines" : true, "stock" : false, "forTool" : "", "layout" : "", "exported" : [] });
