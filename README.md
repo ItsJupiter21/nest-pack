@@ -69,7 +69,8 @@ Layout (`layout`), either this or just the list:
                    {"id":"Side plate","copy":1,"sheet":0,"x":628.5,"y":590,"angle":180}]}
 
 Samples: `doc/external-sample-export.json` (Jupiter's side plate, a plate with a hole and a pocket, a disc; 1000 x 600
-sheet, distance 10) and `doc/external-sample-layout.json` (Nest's own layout of them, as a layout tool would send it).
+sheet, distance 10), `doc/external-sample-layout.json` (Nest's own layout of them, as a layout tool would send it) and
+`doc/external-sample-sean-export.json` (two sets of Sean's plates).
 
 Each part's outline is turned counterclockwise by `angle` degrees about (0, 0), then moved by (`x`, `y`) from the
 sheet's lower left corner (the sheet's own corner, not the margin's). `copy` may be left out: copies are then
@@ -87,6 +88,10 @@ taken in turn. `sheet` defaults to 0, `angle` to 0. Parts left out of the layout
     fsrun run tests/nest-test.fs --import-root . --entry plates --steps 900000000 --step /tmp/nest.step   # Jupiter's side plates
     fsrun run tests/nest-test.fs --import-root . --entry speed --step /tmp/nest.step    # 30 shaped parts
     fsrun run tests/nest-test.fs --import-root . --entry external --steps 900000000 --step /tmp/nest.step # External Nest
+    fsrun run tests/nest-test.fs --import-root . --entry sean --steps 900000000 --step /tmp/nest.step     # Sean's plates
+
+Sean's plates come from `tests/data/sean-plates.step` through `tests/step_plates.py` (any flat plates from an Onshape
+STEP export: `python3 -I tests/step_plates.py <file.step> <PREFIX> <out.fs>`).
 
 (fsrun: `~/Projects/local-featurescript`, `cargo build --release --features occt --bin fsrun`. The external test needs
 `parseJson`, which fsrun has from its `strings` branch on.) Each prints `ok:` lines
