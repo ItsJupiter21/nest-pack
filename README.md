@@ -52,20 +52,27 @@ Millimetres. **y points up** (SVG points down: flip it). Sheets and copies count
 
 Exported (`forTool`):
 
-    {"format":"nest-layout 1","units":"mm",
+    {"format":"nest-layout 2","units":"mm",
      "sheet":{"width":1000,"height":600,"margin":10},
-     "distance":10.2,
+     "distance":10.02,
      "parts":[{"id":"Side plate","copies":2,"w":618.5,"h":300.89,
-               "outline":[0,0, 594.22,0, ...],
-               "holes":[[139.97,145.64, ...]],
+               "outline":[0,0,0, 594.22,0,0.767327, 606.36,45.32,0, ...],
+               "holes":[[140.2,141.79,-1, 76.2,141.79,-1]],
                "angles":[0,180]}]}
 
-- `outline`: the part seen from above, lying flat with its box's low corner at (0, 0); flat x, y pairs,
-  counterclockwise. Curves are straight pieces. A part whose outline is not one simple loop exports its rectangle.
-- `holes`: clockwise, only holes through the part (never pockets), and only those big enough for the smallest part.
+- `outline`: the part seen from above, lying flat with its box's low corner at (0, 0); flat x, y, bulge triples,
+  counterclockwise. Each point starts a piece to the next point (the last one back to the first): straight when
+  bulge is 0, else an arc, as in DXF: bulge = tan(angle / 4), positive turning counterclockwise, so 1 is a half
+  circle. No arc is more than a half circle (a round hole is two). Flat arcs are exact; other curves (splines,
+  ellipses) are straight pieces. A part whose outline is not one simple loop exports its rectangle.
+- `holes`: the same, clockwise, only holes through the part (never pockets), and only those big enough for the
+  smallest part.
 - `angles`: only for a part that keeps its grain: the angles it may lie at. Without it, any angle.
-- `distance`: the gap the tool must keep between parts. It is the feature's distance plus room for curves drawn as
-  straight pieces and for rounding to 0.01 mm. Parts keep `margin` from the sheet's edges.
+- `distance`: the gap the tool must keep between parts: the feature's distance plus 0.02 mm for rounding to 0.01 mm,
+  plus room for curves drawn as straight pieces if there are any. Parts keep `margin` from the sheet's edges.
+- For SVG (y down): a piece from p to q with bulge b is `A r r 0 large sweep q` with r = |pq| / (2 sin(2 atan|b|)),
+  large = 0 (no arc passes a half circle) and sweep = 1 when b < 0. (Flipping y keeps the picture, so b > 0 still
+  turns counterclockwise on screen, and SVG's sweep 1 is clockwise on screen.)
 
 Layout (`layout`), either this or just the list:
 

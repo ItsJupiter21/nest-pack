@@ -468,9 +468,34 @@ function nestEdgePoints(context is Context, edge is Query, flat is Transform, st
             kept = append(kept, b);
         }
         if (sag <= NEST_SAG || n >= 256)
-            return { "points" : kept, "pad" : sag > 20 * NEST_SAG ? undefined : (sag < 0.01 ? 0 : 1.5 * sag), "z" : z };
+            return { "points" : kept, "pad" : sag > 20 * NEST_SAG ? undefined : (sag < 0.01 ? 0 : 1.5 * sag), "z" : z, "center" : nestArcCenter(points) };
         n = min(256, max(n + 2, ceil(1.02 * n * sqrt(sag / NEST_SAG))));       // the bulge shrinks with n squared
     }
+}
+
+// The centre of the circle all the points lie on (within 1 micrometre), as seen from above, or undefined.
+// A circle seen at a slant is an ellipse, so only arcs lying flat are found.
+function nestArcCenter(points is array)
+{
+    // A third of the way apart, as a closed edge ends where it starts.
+    const a = points[0];
+    const b = points[floor(size(points) / 3)];
+    const c = points[floor(2 * size(points) / 3)];
+    const d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
+    if (abs(d) < 1e-9)
+        return undefined;
+    const sa = a[0] * a[0] + a[1] * a[1];
+    const sb = b[0] * b[0] + b[1] * b[1];
+    const sc = c[0] * c[0] + c[1] * c[1];
+    const x = (sa * (b[1] - c[1]) + sb * (c[1] - a[1]) + sc * (a[1] - b[1])) / d;
+    const y = (sa * (c[0] - b[0]) + sb * (a[0] - c[0]) + sc * (b[0] - a[0])) / d;
+    const r = sqrt((a[0] - x) ^ 2 + (a[1] - y) ^ 2);
+    if (r > 1e7)
+        return undefined;       // over 10 m: as good as straight
+    for (var p in points)
+        if (abs(sqrt((p[0] - x) ^ 2 + (p[1] - y) ^ 2) - r) > 1)
+            return undefined;
+    return [x, y];
 }
 
 function nestPointToPiece(p is array, a is array, b is array) returns number
@@ -527,8 +552,9 @@ function nestSnap(known is map, p is array) returns array
     return p;
 }
 
-// The outline of a part: { pieces : [[x1, y1, x2, y2, pad]], pad, plain, loop }. "plain" marks a plain
-// rectangle, "loop" pieces that are one counterclockwise loop.
+// The outline of a part: { pieces : [[x1, y1, x2, y2, pad, arc]], pad, plain, loop, all, levels, centers,
+// curvePad }. "plain" marks a plain rectangle, "loop" pieces that are one counterclockwise loop. "arc" is the
+// piece's index in "centers" when it is a chord of a flat arc, else -1; "curvePad" is the pad of the other curves.
 function nestOutline(context is Context, body is Query, flat is map) returns map
 {
     const w = flat.w;
@@ -543,12 +569,22 @@ function nestOutline(context is Context, body is Query, flat is map) returns map
     var levels = [];
     var seen = {};
     var pad = 0;
+    var centers = [];
+    var curvePad = 0;
     for (var straight in [true, false])
         for (var edge in evaluateQuery(context, straight ? lines : qSubtraction(edges, lines)))
         {
             const found = nestEdgePoints(context, edge, flat.transform, straight);
             if (found.pad == undefined)
                 return rectangle;
+            var arc = -1;
+            if (found.center != undefined)
+            {
+                arc = size(centers);
+                centers = append(centers, found.center);
+            }
+            else
+                curvePad = max(curvePad, found.pad);
             for (var i = 0; i + 1 < size(found.points); i += 1)
             {
                 // Ends within 5 micrometres are one point, even across a step of the point keys.
@@ -571,7 +607,7 @@ function nestOutline(context is Context, body is Query, flat is map) returns map
                 }
                 seen[key] = size(pieces);
                 levels = append(levels, level);
-                pieces = append(pieces, [a[0], a[1], b[0], b[1], found.pad]);
+                pieces = append(pieces, [a[0], a[1], b[0], b[1], found.pad, arc]);
             }
             pad = max(pad, found.pad);
         }
@@ -586,7 +622,8 @@ function nestOutline(context is Context, body is Query, flat is map) returns map
         isPlain = isPlain && p[4] == 0 && ((abs(p[0] - p[2]) < NEST_TOLERANCE && (x < 2 * NEST_TOLERANCE || x > 2 * w - 2 * NEST_TOLERANCE)) ||
                 (abs(p[1] - p[3]) < NEST_TOLERANCE && (y < 2 * NEST_TOLERANCE || y > 2 * h - 2 * NEST_TOLERANCE)));
     }
-    return isPlain ? mergeMaps(rectangle, { "all" : all, "levels" : levels, "pad" : pad }) : { "pieces" : pieces, "pad" : pad, "plain" : false, "loop" : outer.loop, "all" : all, "levels" : levels };
+    const more = { "all" : all, "levels" : levels, "centers" : centers, "curvePad" : curvePad };
+    return isPlain ? mergeMaps(rectangle, mergeMaps(more, { "pad" : pad })) : mergeMaps(more, { "pieces" : pieces, "pad" : pad, "plain" : false, "loop" : outer.loop });
 }
 
 // Groups of pieces joined end to end: { members, simple, x0, y0, x1, y1 }. "simple" marks a group in which
@@ -666,9 +703,15 @@ function nestWalk(pieces is array) returns array
         i = at[k][0] == i ? at[k][1] : at[k][0];
         p = pieces[i];
         if (nestPointKey(p[0], p[1]) != k)
-            p = [p[2], p[3], p[0], p[1], p[4]];
+            p = nestFlip(p);
     }
-    return area > 0 ? walk : mapArray(walk, function(q) { return [q[2], q[3], q[0], q[1], q[4]]; });
+    return area > 0 ? walk : mapArray(walk, function(q) { return nestFlip(q); });
+}
+
+// A piece the other way round.
+function nestFlip(p is array) returns array
+{
+    return size(p) > 5 ? [p[2], p[3], p[0], p[1], p[4], p[5]] : [p[2], p[3], p[0], p[1], p[4]];
 }
 
 // True when no piece of the loop comes near the group's box and the box lies inside the loop.
@@ -1871,20 +1914,61 @@ function nestMm(um is number) returns string
     return (n < 0 ? "-" : "") ~ floor(a / 100) ~ decimals;
 }
 
+// A bulge with at most six decimals.
+function nestBulgeText(b is number) returns string
+{
+    const n = round(b * 1e6);
+    var f = abs(n) % 1000000;
+    var digits = 6;
+    while (f != 0 && f % 10 == 0)
+    {
+        f = f / 10;
+        digits -= 1;
+    }
+    var decimals = f == 0 ? "" : "" ~ f;
+    for (var k = 1; f != 0 && k < digits; k += 1)
+        if (f < 10 ^ k)
+            decimals = "0" ~ decimals;
+    return (n < 0 ? "-" : "") ~ floor(abs(n) / 1000000) ~ (decimals == "" ? "" : "." ~ decimals);
+}
+
+// Points [x, y, bulge] as flat x, y, bulge numbers.
 function nestJsonPoints(points is array) returns string
 {
     var text = "";
     for (var p in points)
-        text = text ~ (text == "" ? "" : ",") ~ nestMm(p[0]) ~ "," ~ nestMm(p[1]);
+        text = text ~ (text == "" ? "" : ",") ~ nestMm(p[0]) ~ "," ~ nestMm(p[1]) ~ "," ~ nestBulgeText(p[2]);
     return "[" ~ text ~ "]";
 }
 
-// A part's outline as loops of points (micrometres): { outer, holes }. The outer loop runs
+// Points along the piece from a to b with bulge b (micrometres), ends included: k + 1 points.
+function nestArcPoints(a is array, b is array, bulge is number, k is number) returns array
+{
+    if (bulge == 0)
+        return [a, b];
+    const theta = 4 * atan(bulge) / radian;
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const h = 0.5 * cos(0.5 * theta * radian) / sin(0.5 * theta * radian);    // centre's distance left of the middle, per chord length
+    const cx = 0.5 * (a[0] + b[0]) - h * dy;
+    const cy = 0.5 * (a[1] + b[1]) + h * dx;
+    const r = sqrt((a[0] - cx) ^ 2 + (a[1] - cy) ^ 2);
+    const start = atan2(a[1] - cy, a[0] - cx) / radian;
+    var points = [];
+    for (var i = 0; i <= k; i += 1)
+    {
+        const t = (start + theta * i / k) * radian;
+        points = append(points, [cx + r * cos(t), cy + r * sin(t)]);
+    }
+    return points;
+}
+
+// A part's outline as loops of points [x, y, bulge] (micrometres): { outer, holes }. The outer loop runs
 // counterclockwise, holes clockwise. Only holes through the whole part are kept, never pockets. An outline
 // that is not one simple loop is its rectangle.
 function nestLoops(outline is map, flat is map) returns map
 {
-    const rectangle = { "outer" : [[0, 0], [flat.w, 0], [flat.w, flat.h], [0, flat.h]], "holes" : [] };
+    const rectangle = { "outer" : [[0, 0, 0], [flat.w, 0, 0], [flat.w, flat.h, 0], [0, flat.h, 0]], "holes" : [] };
     if (outline.all == undefined || size(outline.all) == 0)
         return rectangle;
     const pieces = outline.all;
@@ -1908,30 +1992,74 @@ function nestLoops(outline is map, flat is map) returns map
             through = through && outline.levels[m] == 3;
         if (!through)
             continue;
-        holes = append(holes, nestRing(nestWalk(mapArray(groups[i].members, function(m) { return pieces[m]; })), false));
+        holes = append(holes, nestRing(nestWalk(mapArray(groups[i].members, function(m) { return pieces[m]; })), false, outline.centers));
     }
-    return { "outer" : nestRing(loop, true), "holes" : holes };
+    return { "outer" : nestRing(loop, true, outline.centers), "holes" : holes };
 }
 
-// The points of a walked loop, counterclockwise or clockwise. (nestWalk turns each piece around for a
-// clockwise loop but keeps their order, so the start points still follow the loop, the old way round.)
-function nestRing(walked is array, counterclockwise is boolean) returns array
+// A walked loop as points [x, y, bulge], counterclockwise or clockwise: each point starts a straight piece
+// (bulge 0) or an arc to the next point. Chords of one flat arc become one arc of at most half a turn; bulge is
+// tan(angle / 4), positive counterclockwise. (nestWalk turns each piece around for a clockwise loop but keeps
+// their order, so then the pieces are put in the other order first.)
+function nestRing(walked is array, counterclockwise is boolean, centers is array) returns array
 {
-    var points = [];
-    for (var p in walked)
-        points = append(points, [p[0], p[1]]);
+    var chain = walked;
+    if (size(chain) > 1 && nestPointKey(chain[0][2], chain[0][3]) != nestPointKey(chain[1][0], chain[1][1]))
+        chain = reverse(chain);
     var area = 0;
-    for (var k = 0; k < size(points); k += 1)
+    for (var p in chain)
+        area += p[0] * p[3] - p[2] * p[1];
+    if ((area > 0) != counterclockwise)
+        chain = mapArray(reverse(chain), function(q) { return nestFlip(q); });
+    const count = size(chain);
+    const arcOf = function(p) { return size(p) > 5 ? p[5] : -1; };
+    // Start where an arc begins or at a straight piece, so no arc is cut in two by the start.
+    var first = 0;
+    for (var k = 0; k < count; k += 1)
+        if (arcOf(chain[k]) < 0 || arcOf(chain[k]) != arcOf(chain[(k + count - 1) % count]))
+        {
+            first = k;
+            break;
+        }
+    var points = [];
+    var arc = -1;
+    var sweep = 0;
+    var start = undefined;
+    for (var n = 0; n <= count; n += 1)
     {
-        const q = points[(k + 1) % size(points)];
-        area += points[k][0] * q[1] - q[0] * points[k][1];
+        const p = n < count ? chain[(first + n) % count] : undefined;
+        const a = p == undefined ? -1 : arcOf(p);
+        var turn = 0;
+        if (a >= 0)
+        {
+            const c = centers[a];
+            const ux = p[0] - c[0];
+            const uy = p[1] - c[1];
+            const vx = p[2] - c[0];
+            const vy = p[3] - c[1];
+            turn = atan2(ux * vy - uy * vx, ux * vx + uy * vy) / radian;
+        }
+        if (start != undefined && (a != arc || abs(sweep + turn) > PI + 1e-9))
+        {
+            points = append(points, [start[0], start[1], tan(0.25 * sweep * radian)]);
+            start = undefined;
+        }
+        if (p == undefined)
+            break;
+        if (a < 0)
+        {
+            points = append(points, [p[0], p[1], 0]);
+            continue;
+        }
+        if (start == undefined)
+        {
+            start = [p[0], p[1]];
+            arc = a;
+            sweep = 0;
+        }
+        sweep += turn;
     }
-    if ((area > 0) == counterclockwise)
-        return points;
-    var reversed = [];
-    for (var k = size(points) - 1; k >= 0; k -= 1)
-        reversed = append(reversed, points[k]);
-    return reversed;
+    return points;
 }
 
 // The name each part goes by in the exported text and the layout: its own name, made unique. Only for
@@ -1998,7 +2126,7 @@ export function nestExport(context is Context, definition is map) returns map
     {
         const part = parts[i];
         const outline = nestOutline(context, part.body, part.flat);
-        pad = max(pad, outline.pad);
+        pad = max(pad, outline.curvePad == undefined ? outline.pad : outline.curvePad);
         const loops = nestLoops(outline, part.flat);
         const angles = nestAllowedAngles(part.lock);
         var holes = "";
@@ -2008,7 +2136,10 @@ export function nestExport(context is Context, definition is map) returns map
             var y0 = 1e12;
             var x1 = -1e12;
             var y1 = -1e12;
-            for (var q in hole)
+            var along = [];
+            for (var k = 0; k < size(hole); k += 1)
+                along = concatenateArrays([along, nestArcPoints(hole[k], hole[(k + 1) % size(hole)], hole[k][2], 16)]);
+            for (var q in along)
             {
                 x0 = min(x0, q[0]);
                 y0 = min(y0, q[1]);
@@ -2024,10 +2155,10 @@ export function nestExport(context is Context, definition is map) returns map
         sizes = append(sizes, { "exportedId" : ids[i], "exportedPart" : part.body, "exportedW" : part.flat.w, "exportedH" : part.flat.h,
                     "exportedArea" : nestFootprint(context, part.body, part.flat) });
     }
-    // The distance the tool keeps: the real one, plus room for curves drawn as straight pieces and for
+    // The distance the tool keeps: the real one, plus room for curves other than flat arcs, drawn as straight pieces, and for
     // rounding the points to 0.01 mm.
     const distance = 10 * ceil((settings.nestedDistance + ceil(2 * pad) + 20) / 10);
-    var text = "{\"format\":\"nest-layout 1\",\"units\":\"mm\",\"sheet\":{\"width\":" ~ nestMm(settings.nestedWidth) ~ ",\"height\":" ~
+    var text = "{\"format\":\"nest-layout 2\",\"units\":\"mm\",\"sheet\":{\"width\":" ~ nestMm(settings.nestedWidth) ~ ",\"height\":" ~
         nestMm(settings.nestedHeight) ~ ",\"margin\":" ~ nestMm(settings.nestedMargin) ~ "},\"distance\":" ~ nestMm(distance) ~ ",\"parts\":[";
     for (var i = 0; i < size(texts); i += 1)
         text = text ~ (i == 0 ? "" : ",") ~ texts[i];

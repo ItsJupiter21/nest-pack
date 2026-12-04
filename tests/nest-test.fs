@@ -829,16 +829,40 @@ function corners(context is Context) returns array
     return sort(all, function(a, b) { return a[0] != b[0] ? a[0] - b[0] : (a[1] != b[1] ? a[1] - b[1] : a[2] - b[2]); });
 }
 
-// Twice the signed area of a loop given as flat x, y pairs.
+// Twice the signed area of a loop given as flat x, y, bulge numbers, arcs included.
 function ringArea(flat is array) returns number
 {
     var area = 0;
-    for (var i = 0; i < size(flat); i += 2)
+    for (var i = 0; i < size(flat); i += 3)
     {
-        const n = (i + 2) % size(flat);
+        const n = (i + 3) % size(flat);
         area += flat[i] * flat[n + 1] - flat[n] * flat[i + 1];
+        if (flat[i + 2] != 0)
+        {
+            const theta = 4 * atan(flat[i + 2]) / radian;
+            const r = arcRadius(flat, i);
+            area += r * r * (theta - sin(theta * radian));
+        }
     }
     return area;
+}
+
+// The radius of the arc that starts at flat[i].
+function arcRadius(flat is array, i is number) returns number
+{
+    const n = (i + 3) % size(flat);
+    const c = sqrt((flat[n] - flat[i]) ^ 2 + (flat[n + 1] - flat[i + 1]) ^ 2);
+    return c / (2 * abs(sin(2 * atan(flat[i + 2]))));
+}
+
+// The radii of a loop's arcs, rounded to 0.01 mm, without repeats, smallest first.
+function arcRadii(flat is array) returns array
+{
+    var radii = [];
+    for (var i = 0; i < size(flat); i += 3)
+        if (flat[i + 2] != 0 && !isIn(roundToPrecision(arcRadius(flat, i), 2), radii))
+            radii = append(radii, roundToPrecision(arcRadius(flat, i), 2));
+    return sort(radii, function(a, b) { return a - b; });
 }
 
 function exportOf(context is Context, d is map) returns map
@@ -881,16 +905,21 @@ export function external()
     d = exportOf(context, d);
     println("exported " ~ length(d.forTool) ~ " characters");
     const sent = parseJson(d.forTool);
-    check(sent.format == "nest-layout 1" && sent.sheet.width == 1000 && sent.sheet.margin == 10 && size(sent.parts) == 3, "export: sheet and parts");
-    check(sent.distance >= 7.02 && sent.distance < 7.3, "export: distance with room for curves (" ~ sent.distance ~ ")");
+    check(sent.format == "nest-layout 2" && sent.sheet.width == 1000 && sent.sheet.margin == 10 && size(sent.parts) == 3, "export: sheet and parts");
+    check(sent.format == "nest-layout 2" && sent.distance == 7.02, "export: distance with room for rounding only, as all curves are flat arcs (" ~ sent.distance ~ ")");
     var byId = {};
     for (var p in sent.parts)
         byId[p.id] = p;
     const plate = byId[nameOf(context, s[1])];
-    check(plate.copies == 2 && plate.w == 200 && plate.h == 100 && size(plate.outline) == 8, "export: the plate's outline");
-    check(plate.holes != undefined && size(plate.holes) == 1 && size(plate.holes[0]) == 8, "export: the hole through it, not the pocket");
+    check(plate.copies == 2 && plate.w == 200 && plate.h == 100 && size(plate.outline) == 12 && arcRadii(plate.outline) == [], "export: the plate's outline");
+    check(plate.holes != undefined && size(plate.holes) == 1 && size(plate.holes[0]) == 12, "export: the hole through it, not the pocket");
     const side = byId[nameOf(context, s[0])];
-    check(side.angles == undefined && size(side.holes) == 1 && size(side.outline) > 20, "export: side plate outline, only the hole big enough for a part");
+    check(side.angles == undefined && size(side.holes) == 1, "export: side plate outline, only the hole big enough for a part");
+    check(arcRadii(side.outline) == [24.29, 32, 50] && size(side.outline) / 3 <= 10, "export: side plate corners are arcs, one per corner");
+    check(size(side.holes[0]) == 6 && size(arcRadii(side.holes[0])) == 1 && abs(side.holes[0][2]) == 1 && abs(side.holes[0][5]) == 1, "export: the round hole is two half circles");
+    const round = byId[nameOf(context, s[2])];
+    check(round.outline == [20, 0, 1, 20, 40, 1] || round.outline == [20, 40, 1, 20, 0, 1] || (size(round.outline) == 6 && arcRadii(round.outline) == [20] && round.outline[2] == 1 && round.outline[5] == 1),
+        "export: the disc is two counterclockwise half circles of radius 20");
     var turns = true;
     for (var p in sent.parts)
     {
@@ -900,6 +929,18 @@ export function external()
     }
     check(turns, "export: outlines run counterclockwise, holes clockwise");
     check(size(d.exported) == 3, "export: sizes kept");
+    {
+        // Arcs are exact: parts the exported distance apart pass, a little less fails.
+        const c = newContext();
+        const t = extScene(c);
+        var e = exportOf(c, extBase([item(t[2], 2)]));
+        const gap = parseJson(e.forTool).distance;
+        const name = nameOf(c, t[2]);
+        e.layout = "[{\"id\" : \"" ~ name ~ "\", \"x\" : 10, \"y\" : 10}, {\"id\" : \"" ~ name ~ "\", \"x\" : " ~ (50 + gap) ~ ", \"y\" : 10}]";
+        check(runExternal(c, newId() + "e", e) == "", "layout: discs the exported distance apart are accepted");
+        e.layout = "[{\"id\" : \"" ~ name ~ "\", \"x\" : 10, \"y\" : 10}, {\"id\" : \"" ~ name ~ "\", \"x\" : 56.99, \"y\" : 10}]";
+        check(match(runExternal(c, newId() + "f", e), "error: .*closer.*").hasMatch, "layout: discs 6.99 mm apart are an error");
+    }
 
     d.layout = layout;
     var id = newId() + "e";
