@@ -941,6 +941,15 @@ export function external()
         e.layout = "[{\"id\" : \"" ~ name ~ "\", \"x\" : 10, \"y\" : 10}, {\"id\" : \"" ~ name ~ "\", \"x\" : 56.99, \"y\" : 10}]";
         check(match(runExternal(c, newId() + "f", e), "error: .*closer.*").hasMatch, "layout: discs 6.99 mm apart are an error");
     }
+    {
+        // A slot 8 mm inside a cut corner: its box reaches past the cut, the slot does not (the arm plates).
+        const c = newContext();
+        const cut = plateFromCurves(c, newId() + "cut", [[1, 0, 0, 300, 0], [1, 300, 0, 300, 200], [1, 300, 200, 200, 300], [1, 200, 300, 0, 300], [1, 0, 300, 0, 0],
+                    [1, 274.343, 214.343, 214.343, 274.343], [1, 214.343, 274.343, 211.515, 271.515],
+                    [1, 211.515, 271.515, 271.515, 211.515], [1, 271.515, 211.515, 274.343, 214.343]], 6);
+        const sentCut = parseJson(exportOf(c, extBase([item(cut, 1)])).forTool).parts[0];
+        check(size(sentCut.outline) == 15, "export: a slot beside a slanted side keeps the outline (not its rectangle)");
+    }
 
     d.layout = layout;
     var id = newId() + "e";

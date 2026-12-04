@@ -679,7 +679,7 @@ function nestOuter(pieces is array) returns map
     const loop = nestWalk(mapArray(groups[outer].members, function(m) { return pieces[m]; }));
     var kept = loop;
     for (var i = 0; i < size(groups); i += 1)
-        if (i != outer && !nestGroupInside(groups[i], loop))
+        if (i != outer && !nestGroupInside(groups[i], mapArray(groups[i].members, function(m) { return pieces[m]; }), loop))
             kept = concatenateArrays([kept, mapArray(groups[i].members, function(m) { return pieces[m]; })]);
     return { "pieces" : kept, "loop" : size(kept) == size(loop) };
 }
@@ -714,35 +714,37 @@ function nestFlip(p is array) returns array
     return size(p) > 5 ? [p[2], p[3], p[0], p[1], p[4], p[5]] : [p[2], p[3], p[0], p[1], p[4]];
 }
 
-// True when no piece of the loop comes near the group's box and the box lies inside the loop.
-function nestGroupInside(g is map, loop is array) returns boolean
+// True when the group lies inside the loop: none of its pieces touches a piece of the loop, and its first point
+// is inside. (Not by the group's box: beside a slanted side, a hole's box can reach past the side.)
+function nestGroupInside(g is map, members is array, loop is array) returns boolean
 {
-    const x0 = g.x0 - NEST_SAG * 2;
-    const x1 = g.x1 + NEST_SAG * 2;
-    const y0 = g.y0 - NEST_SAG * 2;
-    const y1 = g.y1 + NEST_SAG * 2;
+    var near = [];
+    for (var p in loop)
+        if (max(p[0], p[2]) >= g.x0 && min(p[0], p[2]) <= g.x1 && max(p[1], p[3]) >= g.y0 && min(p[1], p[3]) <= g.y1)
+            near = append(near, p);
+    for (var q in members)
+        for (var p in near)
+            if (nestPiecesTouch(p, q))
+                return false;
+    const x = members[0][0];
+    const y = members[0][1];
     var inside = false;
     for (var p in loop)
-    {
-        if (max(p[0], p[2]) >= x0 && min(p[0], p[2]) <= x1 && max(p[1], p[3]) >= y0 && min(p[1], p[3]) <= y1)
-        {
-            const dx = p[2] - p[0];
-            const dy = p[3] - p[1];
-            var low = 1e30;
-            var high = -1e30;
-            for (var c in [[x0, y0], [x1, y0], [x0, y1], [x1, y1]])
-            {
-                const side = dx * (c[1] - p[1]) - dy * (c[0] - p[0]);
-                low = min(low, side);
-                high = max(high, side);
-            }
-            if (low <= 0 && high >= 0)
-                return false;
-        }
-        if ((p[1] > y0) != (p[3] > y0) && x0 < p[0] + (y0 - p[1]) / (p[3] - p[1]) * (p[2] - p[0]))
+        if ((p[1] > y) != (p[3] > y) && x < p[0] + (y - p[1]) / (p[3] - p[1]) * (p[2] - p[0]))
             inside = !inside;
-    }
     return inside;
+}
+
+// True when two pieces cross or touch.
+function nestPiecesTouch(p is array, q is array) returns boolean
+{
+    if (max(p[0], p[2]) < min(q[0], q[2]) || max(q[0], q[2]) < min(p[0], p[2]) || max(p[1], p[3]) < min(q[1], q[3]) || max(q[1], q[3]) < min(p[1], p[3]))
+        return false;
+    const a = (p[2] - p[0]) * (q[1] - p[1]) - (p[3] - p[1]) * (q[0] - p[0]);
+    const b = (p[2] - p[0]) * (q[3] - p[1]) - (p[3] - p[1]) * (q[2] - p[0]);
+    const c = (q[2] - q[0]) * (p[1] - q[1]) - (q[3] - q[1]) * (p[0] - q[0]);
+    const d = (q[2] - q[0]) * (p[3] - q[1]) - (q[3] - q[1]) * (p[2] - q[0]);
+    return a * b <= 0 && c * d <= 0;
 }
 
 // Pieces after a number of quarter turns, with the box's low corner still at the origin.
@@ -1985,7 +1987,7 @@ function nestLoops(outline is map, flat is map) returns map
     {
         if (i == outer)
             continue;
-        if (!nestGroupInside(groups[i], loop))
+        if (!nestGroupInside(groups[i], mapArray(groups[i].members, function(m) { return pieces[m]; }), loop))
             return rectangle;       // a piece outside the outer loop: not one outline
         var through = groups[i].simple;
         for (var m in groups[i].members)
