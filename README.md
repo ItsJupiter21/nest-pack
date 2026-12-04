@@ -34,8 +34,8 @@ Not yet: parts in holes, other angles. Placements already hold any angle for tha
 A second feature in the same Feature Studio, for laying parts out in any other tool (a web page, SVGnest, your own
 app). It picks parts and the sheet like Nest, then:
 
-1. **Export** fills *Parts for the layout tool* with JSON. Copy it into the tool.
-2. Paste the tool's answer into *Layout from the layout tool*. It is applied on every rebuild, with Nest's checks: a
+1. **Export** fills *Exported parts* with JSON. Copy it into the tool.
+2. Paste the tool's answer into *Layout*. It is applied on every rebuild, with Nest's checks: a
    part that changed since the export, lies past the margins or is closer than the distance to another is parked
    left of the sheets with a warning. Unknown parts, missing copies or bad JSON are errors.
 
@@ -102,7 +102,7 @@ remembered values are only checked in Onshape (list below).
    over here, unless a top face is picked.)
 7. About 30 parts: rebuild time (the parts are measured on every rebuild, packed only by the button). 100+ copies: the
    dialog stays usable (one hidden row per copy).
-8. Sheet solids on: CAM accepts the sheet as stock, and the toolpaths survive a rebuild.
+8. Sheet > Solids on: CAM accepts the sheet as stock, and the toolpaths survive a rebuild.
 9. All with the thickness: the right parts move; change the thickness in the dialog (nests again); close, reopen and
    rebuild: nothing moves (the stored rows hold parts found by the feature, not picked by hand).
 10. Fit by outline: side plates lie in each other's hollows; no warning may show right after pressing Nest; how long the

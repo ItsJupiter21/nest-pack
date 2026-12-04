@@ -1417,10 +1417,10 @@ export predicate nestPartsPredicate(definition is map)
         annotation { "Name" : "Part", "Filter" : EntityType.BODY && BodyType.SOLID && ModifiableEntityOnly.YES, "MaxNumberOfPicks" : 1 }
         item.part is Query;
 
-        annotation { "Name" : "Copies (total)" }
+        annotation { "Name" : "Copies", "Description" : "How many of this part in total." }
         isInteger(item.copies, NEST_COPIES);
 
-        annotation { "Name" : "Top face (default: largest face down)", "Filter" : EntityType.FACE && GeometryType.PLANE, "MaxNumberOfPicks" : 1 }
+        annotation { "Name" : "Top face", "Description" : "The face that ends up on top. Default: the largest face goes down, so pockets face up.", "Filter" : EntityType.FACE && GeometryType.PLANE, "MaxNumberOfPicks" : 1 }
         item.topFace is Query;
 
         annotation { "Name" : "Keep grain direction" }
@@ -1436,26 +1436,34 @@ export predicate nestPartsPredicate(definition is map)
 
 export predicate nestSheetPredicate(definition is map)
 {
-    annotation { "Name" : "Sheet width", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE }
-    isLength(definition.width, NEST_SHEET_WIDTH);
+    annotation { "Group Name" : "Sheet", "Collapsed By Default" : true }
+    {
+        annotation { "Name" : "Width", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE }
+        isLength(definition.width, NEST_SHEET_WIDTH);
 
-    annotation { "Name" : "Sheet height", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE }
-    isLength(definition.height, NEST_SHEET_HEIGHT);
+        annotation { "Name" : "Height", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE }
+        isLength(definition.height, NEST_SHEET_HEIGHT);
 
-    annotation { "Name" : "Sheet edge margin", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE }
-    isLength(definition.margin, NEST_MARGIN);
+        annotation { "Name" : "Edge margin", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE,
+                    "Description" : "Space kept free along the sheet's edges." }
+        isLength(definition.margin, NEST_MARGIN);
 
-    annotation { "Name" : "Sheet grain", "UIHint" : [UIHint.REMEMBER_PREVIOUS_VALUE, UIHint.SHOW_LABEL] }
-    definition.grain is NestGrain;
+        annotation { "Name" : "Grain", "UIHint" : [UIHint.REMEMBER_PREVIOUS_VALUE, UIHint.SHOW_LABEL],
+                    "Description" : "Which way the sheet's grain runs. Only parts set to keep their grain follow it." }
+        definition.grain is NestGrain;
 
-    annotation { "Name" : "Sheet corner (default: part studio origin, or above the last Nest)", "Filter" : BodyType.MATE_CONNECTOR, "MaxNumberOfPicks" : 1 }
-    definition.corner is Query;
+        annotation { "Name" : "Corner", "Filter" : BodyType.MATE_CONNECTOR, "MaxNumberOfPicks" : 1,
+                    "Description" : "A mate connector for the first sheet's lower left corner. Default: the Part Studio origin, or above the last Nest." }
+        definition.corner is Query;
 
-    annotation { "Name" : "Sheet outlines", "Default" : true, "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE }
-    definition.outlines is boolean;
+        annotation { "Name" : "Outlines", "Default" : true, "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE,
+                    "Description" : "Draws each sheet's outline." }
+        definition.outlines is boolean;
 
-    annotation { "Name" : "Sheet solids (for CAM stock)", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE }
-    definition.stock is boolean;
+        annotation { "Name" : "Solids", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE,
+                    "Description" : "Makes each sheet a solid, for use as stock in CAM." }
+        definition.stock is boolean;
+    }
 }
 
 // ---- placing stored placements (Nest and External Nest) ----
@@ -1701,8 +1709,8 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
                     "Description" : "The smallest gap left between parts, usually the tool diameter plus a little. Changing it here nests again. It does not apply at the sheet's edge, which has its own margin." }
         isLength(definition.distance, NEST_DISTANCE);
 
-        annotation { "Name" : "Fit by outline (slower)", "Default" : true, "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE,
-                    "Description" : "Fits parts together by their real outlines, so one can lie in another's hollow. Off, every part counts as a rectangle. Applies when Nest is pressed." }
+        annotation { "Name" : "Fit by outline", "Default" : true, "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE,
+                    "Description" : "Fits parts together by their real outlines, so one can lie in another's hollow. Slower. Off, every part counts as a rectangle. Applies when Nest is pressed." }
         definition.byOutline is boolean;
 
         nestSheetPredicate(definition);
@@ -1924,7 +1932,7 @@ export function nestExport(context is Context, definition is map) returns map
 }
 
 /**
- * Fills "Parts for the layout tool" when Export is pressed.
+ * Fills "Exported parts" when Export is pressed.
  */
 export function nestExternalEditLogic(context is Context, id is Id, oldDefinition is map, definition is map, isCreating is boolean,
     specifiedParameters is map, hiddenQueries is Query, clickedButton is string) returns map
@@ -2028,11 +2036,11 @@ export const externalNest = defineFeature(function(context is Context, id is Id,
         annotation { "Name" : "Export" }
         isButton(definition.exportParts);
 
-        annotation { "Name" : "Parts for the layout tool", "MaxLength" : 100000,
+        annotation { "Name" : "Exported parts", "MaxLength" : 100000,
                     "Description" : "Filled by Export. Copy it into the layout tool." }
         definition.forTool is string;
 
-        annotation { "Name" : "Layout from the layout tool", "MaxLength" : 100000,
+        annotation { "Name" : "Layout", "MaxLength" : 100000,
                     "Description" : "Paste the layout tool's answer here." }
         definition.layout is string;
 
