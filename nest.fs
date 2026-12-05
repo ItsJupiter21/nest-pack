@@ -49,6 +49,7 @@ const NEST_TOLERANCE = 2;                 // micrometres
 const NEST_SAME_THICKNESS = 10;           // micrometres
 const NEST_SAG = 60;                      // micrometres a curve may bulge past its straight pieces
 const NEST_TRIES = 400;                   // how many parts to place while searching for the best layout of a sheet, about
+const NEST_TOOL_LINK = "https://itsjupiter21.github.io/4481-cnc-web/#nest";     // the layout tool made for the External tab
 const NEST_VARIABLE = "nestNextY";        // where the next Nest feature's sheets start
 const NEST_ATTRIBUTE = "nestPlaced";
 const NEST_SHEET_ATTRIBUTE = "nestSheet";
@@ -1378,6 +1379,7 @@ function nestLying(packed is map) returns map
 export function nestEditLogic(context is Context, id is Id, oldDefinition is map, definition is map, isCreating is boolean,
     specifiedParameters is map, hiddenQueries is Query, clickedButton is string) returns map
 {
+    definition.toolLink = NEST_TOOL_LINK;       // put back if changed by hand
     if (definition.runner == NestRunner.EXTERNAL)
         return nestExternalEditLogic(context, id, oldDefinition, definition, isCreating, specifiedParameters, hiddenQueries, clickedButton);
     const newDistance = definition.nested && oldDefinition.distance != undefined && definition.distance != undefined &&
@@ -1805,11 +1807,14 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         }
         else
         {
+            annotation { "Name" : "Layout tool", "Description" : "A layout tool made for Nest: open this link in a browser. Filled in by the feature." }
+            definition.toolLink is string;
+
             annotation { "Name" : "Export" }
             isButton(definition.exportParts);
 
             annotation { "Name" : "Exported parts", "MaxLength" : 100000,
-                        "Description" : "Filled by Export. Copy it into the layout tool, such as https://itsjupiter21.github.io/4481-cnc-web/#nest" }
+                        "Description" : "Filled by Export. Copy it into the layout tool." }
             definition.forTool is string;
 
             annotation { "Name" : "Layout", "MaxLength" : 100000,
@@ -1875,8 +1880,8 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         {
             if (definition.layout == "")
             {
-                reportFeatureInfo(context, id, definition.forTool == "" ? "Press Export, copy the text into a layout tool (such as itsjupiter21.github.io/4481-cnc-web/#nest), and paste its layout below." :
-                        "Copy the exported text into a layout tool (such as itsjupiter21.github.io/4481-cnc-web/#nest) and paste its layout below.");
+                reportFeatureInfo(context, id, definition.forTool == "" ? "Press Export, copy the text into a layout tool (such as the one linked above), and paste its layout below." :
+                        "Copy the exported text into a layout tool (such as the one linked above) and paste its layout below.");
                 return;
             }
             if (size(definition.exported) == 0)
@@ -1896,7 +1901,7 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         nestPlace(context, id, definition, parts, "Press Nest again.", false);
     }, { "pick" : NestPick.PICK, "thickness" : 6 * millimeter, "leaveOut" : qNothing(), "items" : [], "byOutline" : true, "margin" : 10 * millimeter, "distance" : 7 * millimeter, "grain" : NestGrain.WIDTH,
          "corner" : qNothing(), "outlines" : true, "stock" : false, "nested" : false, "nestedWidth" : 0, "nestedHeight" : 0,
-         "nestedMargin" : 0, "nestedDistance" : 0, "placements" : [], "runner" : NestRunner.LOCAL, "forTool" : "", "layout" : "", "exported" : [] });
+         "nestedMargin" : 0, "nestedDistance" : 0, "placements" : [], "runner" : NestRunner.LOCAL, "toolLink" : NEST_TOOL_LINK, "forTool" : "", "layout" : "", "exported" : [] });
 
 // ---- the External tab: the parts go out as text, a layout made elsewhere comes back ----
 //

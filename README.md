@@ -34,7 +34,8 @@ Not yet: parts in holes, other angles. Placements already hold any angle for tha
 Nest has two tabs at the top: **Local** (the feature packs the parts, as above) and **External**, for laying parts out
 in any other tool (a web page, SVGnest, your own app). The one made for it is the Nest tab of the team's CNC page,
 https://itsjupiter21.github.io/4481-cnc-web/#nest (released together with this feature; it links back here). Parts, distance and sheet are shared: switching tabs keeps them,
-and keeps each tab's own layout. On the External tab, Fit by outline and the Nest button give way to:
+and keeps each tab's own layout. On the External tab, Fit by outline and the Nest button give way to a *Layout tool*
+box holding the web page's link (filled in by the feature, put back if changed), and:
 
 1. **Export** fills *Exported parts* with JSON. Copy it into the tool.
 2. Paste the tool's answer into *Layout*. It is applied on every rebuild. These are errors (the feature fails, nothing
