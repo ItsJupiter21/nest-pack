@@ -1379,7 +1379,25 @@ function nestLying(packed is map) returns map
 export function nestEditLogic(context is Context, id is Id, oldDefinition is map, definition is map, isCreating is boolean,
     specifiedParameters is map, hiddenQueries is Query, clickedButton is string) returns map
 {
-    definition.toolLink = NEST_TOOL_LINK;       // put back if changed by hand
+    var result = nestTabEditLogic(context, id, oldDefinition, definition, isCreating, specifiedParameters, hiddenQueries, clickedButton);
+    result.toolLink = nestToolLink(result.forTool);     // also puts it back if changed by hand
+    return result;
+}
+
+// The layout tool's link, carrying the exported parts after the "#nest=" so the page opens with them (a browser
+// does not send what follows "#" to the server). Only "%", "#" and spaces are encoded; the page decodes it with
+// decodeURIComponent. Without an export, or when it would not fit the box, the plain link.
+function nestToolLink(forTool) returns string
+{
+    if (!(forTool is string) || forTool == "")
+        return NEST_TOOL_LINK;
+    const link = NEST_TOOL_LINK ~ "=" ~ replace(replace(replace(forTool, "%", "%25"), "#", "%23"), " ", "%20");
+    return length(link) <= 100000 ? link : NEST_TOOL_LINK;
+}
+
+function nestTabEditLogic(context is Context, id is Id, oldDefinition is map, definition is map, isCreating is boolean,
+    specifiedParameters is map, hiddenQueries is Query, clickedButton is string) returns map
+{
     if (definition.runner == NestRunner.EXTERNAL)
         return nestExternalEditLogic(context, id, oldDefinition, definition, isCreating, specifiedParameters, hiddenQueries, clickedButton);
     const newDistance = definition.nested && oldDefinition.distance != undefined && definition.distance != undefined &&
@@ -1807,15 +1825,16 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         }
         else
         {
-            annotation { "Name" : "Layout tool", "Description" : "A layout tool made for Nest: open this link in a browser. Filled in by the feature." }
-            definition.toolLink is string;
-
             annotation { "Name" : "Export" }
             isButton(definition.exportParts);
 
             annotation { "Name" : "Exported parts", "MaxLength" : 100000,
                         "Description" : "Filled by Export. Copy it into the layout tool." }
             definition.forTool is string;
+
+            annotation { "Name" : "Link", "MaxLength" : 100000,
+                        "Description" : "Paste this link into a browser: our layout tool opens with the exported parts. Filled in by the feature." }
+            definition.toolLink is string;
 
             annotation { "Name" : "Layout", "MaxLength" : 100000,
                         "Description" : "Paste the layout tool's answer here." }
@@ -1880,8 +1899,8 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         {
             if (definition.layout == "")
             {
-                reportFeatureInfo(context, id, definition.forTool == "" ? "Press Export, copy the text into a layout tool (such as the one linked above), and paste its layout below." :
-                        "Copy the exported text into a layout tool (such as the one linked above) and paste its layout below.");
+                reportFeatureInfo(context, id, definition.forTool == "" ? "Press Export, paste the Link into a browser (or copy the exported parts into another tool), and paste the layout below." :
+                        "Paste the Link into a browser (or copy the exported parts into another tool) and paste the layout below.");
                 return;
             }
             if (size(definition.exported) == 0)

@@ -905,6 +905,12 @@ export function external()
     d = exportOf(context, d);
     println("exported " ~ length(d.forTool) ~ " characters");
     const sent = parseJson(d.forTool);
+    {
+        const prefix = "https://itsjupiter21.github.io/4481-cnc-web/#nest=";
+        const carried = length(d.toolLink) > length(prefix) ? replace(replace(replace(replace(d.toolLink, "^.*#nest=", ""), "%20", " "), "%23", "#"), "%25", "%") : "";
+        check(match(d.toolLink, "https://itsjupiter21\\.github\\.io/4481-cnc-web/#nest=.*").hasMatch && carried == d.forTool && !match(d.toolLink, ".* .*").hasMatch,
+            "export: the Link carries the exported parts after #nest=");
+    }
     check(sent.format == "nest-layout 2" && sent.sheet.width == 1000 && sent.sheet.margin == 10 && size(sent.parts) == 3, "export: sheet and parts");
     check(sent.format == "nest-layout 2" && sent.distance == 7.02, "export: distance with room for rounding only, as all curves are flat arcs (" ~ sent.distance ~ ")");
     var byId = {};
@@ -963,7 +969,7 @@ export function external()
         outside = nestEditLogic(c, newId() + "x", local, outside, false, {}, qNothing(), "");
         check(outside.placements == local.placements && outside.nestedDistance == local.nestedDistance, "tabs: a new distance on the External tab does not nest again");
         const edited = nestEditLogic(c, newId() + "x", outside, mergeMaps(outside, { "toolLink" : "changed" }), false, {}, qNothing(), "");
-        check(edited.toolLink == "https://itsjupiter21.github.io/4481-cnc-web/#nest", "tabs: the Layout tool box holds the link, put back when changed");
+        check(edited.toolLink == "https://itsjupiter21.github.io/4481-cnc-web/#nest", "tabs: the Link box holds the link, put back when changed");
         outside = exportOf(c, outside);
         check(parseJson(outside.forTool).distance >= 12, "tabs: Export uses the distance set on the External tab");
         const back = nestEditLogic(c, newId() + "x", outside, mergeMaps(outside, { "runner" : NestRunner.LOCAL }), false, {}, qNothing(), "");
