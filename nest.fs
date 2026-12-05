@@ -1386,13 +1386,13 @@ export function nestEditLogic(context is Context, id is Id, oldDefinition is map
 
 // The layout tool's link, carrying the exported parts after the "#nest=" so the page opens with them (a browser
 // does not send what follows "#" to the server). Only "%", "#" and spaces are encoded; the page decodes it with
-// decodeURIComponent. Without an export, or when it would not fit the box, the plain link.
+// decodeURIComponent. Empty, like Exported parts, until Export, and when it would not fit the box.
 function nestToolLink(forTool) returns string
 {
     if (!(forTool is string) || forTool == "")
-        return NEST_TOOL_LINK;
+        return "";
     const link = NEST_TOOL_LINK ~ "=" ~ replace(replace(replace(forTool, "%", "%25"), "#", "%23"), " ", "%20");
-    return length(link) <= 100000 ? link : NEST_TOOL_LINK;
+    return length(link) <= 100000 ? link : "";
 }
 
 function nestTabEditLogic(context is Context, id is Id, oldDefinition is map, definition is map, isCreating is boolean,
@@ -1833,7 +1833,7 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
             definition.forTool is string;
 
             annotation { "Name" : "Link", "MaxLength" : 100000,
-                        "Description" : "Paste this link into a browser: our layout tool opens with the exported parts. Filled in by the feature." }
+                        "Description" : "Filled by Export. Paste it into a browser: our layout tool opens with the exported parts." }
             definition.toolLink is string;
 
             annotation { "Name" : "Layout", "MaxLength" : 100000,
@@ -1920,7 +1920,7 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         nestPlace(context, id, definition, parts, "Press Nest again.", false);
     }, { "pick" : NestPick.PICK, "thickness" : 6 * millimeter, "leaveOut" : qNothing(), "items" : [], "byOutline" : true, "margin" : 10 * millimeter, "distance" : 7 * millimeter, "grain" : NestGrain.WIDTH,
          "corner" : qNothing(), "outlines" : true, "stock" : false, "nested" : false, "nestedWidth" : 0, "nestedHeight" : 0,
-         "nestedMargin" : 0, "nestedDistance" : 0, "placements" : [], "runner" : NestRunner.LOCAL, "toolLink" : NEST_TOOL_LINK, "forTool" : "", "layout" : "", "exported" : [] });
+         "nestedMargin" : 0, "nestedDistance" : 0, "placements" : [], "runner" : NestRunner.LOCAL, "toolLink" : "", "forTool" : "", "layout" : "", "exported" : [] });
 
 // ---- the External tab: the parts go out as text, a layout made elsewhere comes back ----
 //

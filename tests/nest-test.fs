@@ -969,7 +969,7 @@ export function external()
         outside = nestEditLogic(c, newId() + "x", local, outside, false, {}, qNothing(), "");
         check(outside.placements == local.placements && outside.nestedDistance == local.nestedDistance, "tabs: a new distance on the External tab does not nest again");
         const edited = nestEditLogic(c, newId() + "x", outside, mergeMaps(outside, { "toolLink" : "changed" }), false, {}, qNothing(), "");
-        check(edited.toolLink == "https://itsjupiter21.github.io/4481-cnc-web/#nest", "tabs: the Link box holds the link, put back when changed");
+        check(edited.toolLink == "", "tabs: the Link box is empty before Export, and put back when changed");
         outside = exportOf(c, outside);
         check(parseJson(outside.forTool).distance >= 12, "tabs: Export uses the distance set on the External tab");
         const back = nestEditLogic(c, newId() + "x", outside, mergeMaps(outside, { "runner" : NestRunner.LOCAL }), false, {}, qNothing(), "");

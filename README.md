@@ -39,8 +39,8 @@ and keeps each tab's own layout. On the External tab, Fit by outline and the Nes
 
 1. **Export** fills *Exported parts* with JSON, and *Link* with the web page's link carrying the same text after
    `#nest=` (what follows `#` never reaches a server). Paste the link into a browser: the page opens with the parts.
-   For another tool, copy *Exported parts* instead. Before Export, *Link* is the plain link; the feature fills it in
-   and puts it back if changed.
+   For another tool, copy *Exported parts* instead. Like *Exported parts*, *Link* is empty until Export; the
+   feature puts it back if changed.
 2. Paste the tool's answer into *Layout*. It is applied on every rebuild. These are errors (the feature fails, nothing
    moves, the parts to fix are highlighted): a part new or changed since Export (its box, or its footprint: the area
    it stands on, so the outline and holes through it, not pockets), parts closer than the distance, parts past the
@@ -48,7 +48,7 @@ and keeps each tab's own layout. On the External tab, Fit by outline and the Nes
    warning.
 
 In the link only `%`, `#` and spaces are encoded (`%25`, `%23`, `%20`; a browser may encode more): the page reads
-it with `decodeURIComponent(location.hash.slice(6))`. An export too long for the link leaves the plain link.
+it with `decodeURIComponent(location.hash.slice(6))`. An export too long for the link leaves *Link* empty.
 
 Each box holds up to 100,000 characters (six side plates take about 4,000). An app can do the same through the API: read the feature's `forTool` parameter after pressing Export, write
 `layout`.
