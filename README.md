@@ -3,6 +3,12 @@
 Lays picked flat parts on sheets inside a Part Studio, for Onshape CAM. `nest.fs` is the source of truth; paste it
 into a Feature Studio. Derive the parts into a separate Part Studio first: Nest moves the parts it is given.
 
+Icon and hover picture: `doc/icon.svg` (20 x 20, grey only, as Onshape shows feature icons) and
+`doc/description.png` (Onshape shrinks it to about 300 px). Both are uploaded into Nest's document; the copy there
+adds two lines this file leaves out (they import those tabs by element id, which only works in that document, and
+the local test runner cannot load them): `nestIcon::import(...)`, `nestPicture::import(...)` after the std import,
+and `"Icon" : nestIcon::BLOB_DATA, "Description Image" : nestPicture::BLOB_DATA` in the feature's annotation.
+
 - **Nest button:** packs the parts and stores the result. Rebuilding only applies the stored result, so a
   CAM setup is not rearranged. Press Nest again after changing parts, copies or sheet.
 - **Changed or new parts** that do not fit their stored slot are parked left of the sheets, with a warning.
