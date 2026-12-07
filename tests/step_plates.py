@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Flat plates from a STEP file (Onshape export, AP242) as FeatureScript test data.
 
 Usage: python3 -I step_plates.py <file.step> <PREFIX> <out.fs>

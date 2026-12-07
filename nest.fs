@@ -1,4 +1,5 @@
 FeatureScript 3132;
+// SPDX-License-Identifier: MIT
 import(path : "onshape/std/common.fs", version : "3132.0");
 nestIcon::import(path : "ae7bfaa7897927c11c2718a1", version : "17173920837879d38d4ef63a");     // doc/icon.svg
 nestPicture::import(path : "c91254110138a48d58874231", version : "280a2209317c37ea969f8178");  // doc/description.png
