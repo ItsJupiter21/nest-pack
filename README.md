@@ -4,10 +4,10 @@ Lays picked flat parts on sheets inside a Part Studio, for Onshape CAM. `nest.fs
 into a Feature Studio. Derive the parts into a separate Part Studio first: Nest moves the parts it is given.
 
 Icon and hover picture: `doc/icon.svg` (20 x 20, grey only, as Onshape shows feature icons) and
-`doc/description.png` (Onshape shrinks it to about 300 px). Both are uploaded into Nest's document; the copy there
-adds two lines this file leaves out (they import those tabs by element id, which only works in that document, and
-the local test runner cannot load them): `nestIcon::import(...)`, `nestPicture::import(...)` after the std import,
-and `"Icon" : nestIcon::BLOB_DATA, "Description Image" : nestPicture::BLOB_DATA` in the feature's annotation.
+`doc/description.png` (Onshape shrinks it to about 300 px), uploaded into Nest's document. `nest.fs` imports them by
+element id, which only works in that document (pasted elsewhere, drop the two `import` lines and the `"Icon"` and
+`"Description Image"` entries). Locally, `fsrun-imports.json` maps those ids to the files (fsrun from local-featurescript
+main 7d9f3c0 on).
 
 - **Nest button:** packs the parts and stores the result. Rebuilding only applies the stored result, so a
   CAM setup is not rearranged. Press Nest again after changing parts, copies or sheet.
@@ -117,8 +117,8 @@ taken in turn. `sheet` defaults to 0, `angle` to 0. Parts left out of the layout
 Sean's plates come from `tests/data/sean-plates.step` through `tests/step_plates.py` (any flat plates from an Onshape
 STEP export: `python3 -I tests/step_plates.py <file.step> <PREFIX> <out.fs>`).
 
-(fsrun: `~/Projects/local-featurescript`, `cargo build --release --features occt --bin fsrun`. The external test needs
-`parseJson`, which fsrun has from its `strings` branch on.) Each prints `ok:` lines
+(fsrun: `~/Projects/local-featurescript`, `cargo build --release --features occt --bin fsrun`, main 7d9f3c0 or later:
+the icon import map and `parseJson`.) Each prints `ok:` lines
 and stops at the first `FAILED`. Tests call the editing logic directly, so the button, hidden parameters and the
 remembered values are only checked in Onshape (list below).
 

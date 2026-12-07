@@ -1,5 +1,7 @@
 FeatureScript 3132;
 import(path : "onshape/std/common.fs", version : "3132.0");
+nestIcon::import(path : "ae7bfaa7897927c11c2718a1", version : "17173920837879d38d4ef63a");     // doc/icon.svg
+nestPicture::import(path : "c91254110138a48d58874231", version : "280a2209317c37ea969f8178");  // doc/description.png
 
 // Nest: lays picked flat parts on sheets and keeps them there. Pressing the Nest button packs the
 // parts' rectangles (editing logic) and stores the result in hidden parameters; regenerating only
@@ -1790,7 +1792,7 @@ function nestPlace(context is Context, id is Id, definition is map, parts is arr
 
 // ---- the feature ----
 
-annotation { "Feature Type Name" : "Nest",
+annotation { "Feature Type Name" : "Nest", "Icon" : nestIcon::BLOB_DATA, "Description Image" : nestPicture::BLOB_DATA,
         "Feature Type Description" : "Lays flat parts on sheets for cutting. Pick parts, set the sheet and press <b>Nest</b>. " ~
         "The layout stays as it is until Nest is pressed again, so rebuilding does not disturb CAM. " ~
         "On the <b>External</b> tab, <b>Export</b> the parts to another layout tool and paste its layout back. " ~
