@@ -16,7 +16,8 @@ export function svg(data, placed, sheets) {
   const out = [];
   for (let s = 0; s < count; s++) {
     const top = TITLE;
-    out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 ${W + 8} ${TITLE + H + 8}">`);
+    out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 ${W + 8} ${TITLE + H + 8}" role="img" ` +
+      `aria-label="The parts on ${count === 1 ? "the sheet" : `sheet ${s + 1} of ${count}`}">`);
     const Y = (y) => n(top + H - y);
     // Flipping y keeps the picture, so b > 0 still turns counterclockwise on screen, which is SVG's sweep 0.
     const ring = (pts) => "M" + `${n(pts[0].x)} ${Y(pts[0].y)}` + pts.map((p, i) => {
