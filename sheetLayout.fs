@@ -1,9 +1,9 @@
 FeatureScript 3132;
 // SPDX-License-Identifier: MIT
 import(path : "onshape/std/common.fs", version : "3132.0");
-import(path : "cfdbcb74b4635e582b1bc6fe", version : "68d8ab98c579947642aaf79b"); // nestCommon.fs
-import(path : "0e202c45ef96bed868390e43", version : "6835b767e513269d85b32384"); // nestPlace.fs
-import(path : "cc919496b674304a85e9a0a4", version : "514339dcc3f982ecf16009d2"); // nestExternal.fs
+export import(path : "cfdbcb74b4635e582b1bc6fe", version : "9a67c8768c43e797b40f8ff7"); // nestCommon.fs
+import(path : "0e202c45ef96bed868390e43", version : "951d0b937959498e71e13340"); // nestPlace.fs
+import(path : "cc919496b674304a85e9a0a4", version : "27a81b4f26db6c01fbbfee68"); // nestExternal.fs
 
 // Sheet layout: Nest's External tab on its own, for layout tools that work through Onshape's API. On every rebuild it
 // writes the parts and the settings (format "nest-layout 3", README.md) into an attribute on the parts, and applies the
