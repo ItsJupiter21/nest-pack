@@ -2,6 +2,7 @@ FeatureScript 3132;
 // SPDX-License-Identifier: MIT
 import(path : "onshape/std/common.fs", version : "3132.0");
 import(path : "../nest.fs", version : "local");
+import(path : "../sheetLayout.fs", version : "local");
 
 // Local checks of the Nest feature (fsrun; see ../README.md). main() returns the laid-out model.
 
@@ -912,16 +913,17 @@ export function external()
         check(match(d.toolLink, "https://itsjupiter21\\.github\\.io/4481-cnc-web/#nest=.*").hasMatch && carried == d.forTool && !match(d.toolLink, ".* .*").hasMatch,
             "export: the Link carries the exported parts after #nest=");
     }
-    check(sent.format == "nest-layout 2" && sent.sheet.width == 1000 && sent.sheet.margin == 10 && size(sent.parts) == 3, "export: sheet and parts");
-    check(sent.format == "nest-layout 2" && sent.distance == 7.02, "export: distance with room for rounding only, as all curves are flat arcs (" ~ sent.distance ~ ")");
+    check(sent.format == "nest-layout 3" && sent.settings.sheet.width == 1000 && sent.settings.sheet.margin == 10 && size(sent.parts) == 3, "export: sheet and parts");
+    check(sent.settings.distance == 7 && sent.settings.grain == "width", "export: the distance as set, nothing added (" ~ sent.settings.distance ~ ")");
     var byId = {};
     for (var p in sent.parts)
         byId[p.id] = p;
     const plate = byId[nameOf(context, s[1])];
     check(plate.copies == 2 && plate.w == 200 && plate.h == 100 && size(plate.outline) == 12 && arcRadii(plate.outline) == [], "export: the plate's outline");
     check(plate.holes != undefined && size(plate.holes) == 1 && size(plate.holes[0]) == 12, "export: the hole through it, not the pocket");
+    check(plate.up == "fixed" && plate.t == 12 && plate.check == "200000,100000,1360000", "export: a pocket gives the plate a top side; its check");
     const side = byId[nameOf(context, s[0])];
-    check(side.angles == undefined && size(side.holes) == 1, "export: side plate outline, only the hole big enough for a part");
+    check(side.angles == undefined && size(side.holes) == 5 && side.up == "any", "export: side plate, every hole through it, either side up");
     check(arcRadii(side.outline) == [24.29, 32, 50] && size(side.outline) / 3 <= 10, "export: side plate corners are arcs, one per corner");
     check(size(side.holes[0]) == 6 && size(arcRadii(side.holes[0])) == 1 && abs(side.holes[0][2]) == 1 && abs(side.holes[0][5]) == 1, "export: the round hole is two half circles");
     const round = byId[nameOf(context, s[2])];
@@ -941,7 +943,7 @@ export function external()
         const c = newContext();
         const t = extScene(c);
         var e = exportOf(c, extBase([item(t[2], 2)]));
-        const gap = parseJson(e.forTool).distance;
+        const gap = parseJson(e.forTool).settings.distance;
         const name = nameOf(c, t[2]);
         e.layout = "[{\"id\" : \"" ~ name ~ "\", \"x\" : 10, \"y\" : 10}, {\"id\" : \"" ~ name ~ "\", \"x\" : " ~ (50 + gap) ~ ", \"y\" : 10}]";
         check(runExternal(c, newId() + "e", e) == "", "layout: discs the exported distance apart are accepted");
@@ -972,7 +974,7 @@ export function external()
         const edited = nestEditLogic(c, newId() + "x", outside, mergeMaps(outside, { "toolLink" : "changed" }), false, {}, qNothing(), "");
         check(edited.toolLink == "", "tabs: the Link box is empty before Export, and put back when changed");
         outside = exportOf(c, outside);
-        check(parseJson(outside.forTool).distance >= 12, "tabs: Export uses the distance set on the External tab");
+        check(parseJson(outside.forTool).settings.distance == 12, "tabs: Export uses the distance set on the External tab");
         const back = nestEditLogic(c, newId() + "x", outside, mergeMaps(outside, { "runner" : NestRunner.LOCAL }), false, {}, qNothing(), "");
         check(back.placements == local.placements && back.forTool == outside.forTool, "tabs: back on Local, the layout and the export are kept");
         const warning = runExternal(c, newId() + "l", back);
@@ -1075,6 +1077,266 @@ export function external()
             check(result == "", "layout: grain allows a half turn");
     }
     return context;
+}
+
+// ---- format 3: turning over, the settings echo, and Sheet layout. Run with --entry sheet. ----
+
+function runSheet(context is Context, id is Id, d is map) returns string
+{
+    try silent
+    {
+        sheetLayout(context, id, d);
+    }
+    if (featureHasError(context, id))
+        return "error: " ~ getFeatureError(context, id);
+    const warning = getFeatureWarning(context, id);
+    return warning == undefined ? "" : warning;
+}
+
+function sheetBase(items is array) returns map
+{
+    return mergeMaps(base(items), { "width" : 1000 * MM, "height" : 600 * MM, "layout" : "" });
+}
+
+// What the Sheet layout features left on the parts: { parsed (the export), count (parts carrying the attribute) }.
+function sheetExport(context is Context) returns map
+{
+    var text = undefined;
+    var count = 0;
+    for (var a in getAttributes(context, { "entities" : qHasAttribute(SHEET_LAYOUT_ATTRIBUTE), "name" : SHEET_LAYOUT_ATTRIBUTE }))
+    {
+        count += 1;
+        if (a["export"] != undefined)
+            text = a["export"];
+    }
+    return { "parsed" : text == undefined ? undefined : parseJson(text), "count" : count };
+}
+
+// Material at a point (mm) of the part: its distance from the part is zero.
+function solidAt(context is Context, body is Query, x is number, y is number, z is number) returns boolean
+{
+    return evDistance(context, { "side0" : vector(x, y, z) * MM, "side1" : body }).distance < 1e-6 * meter;
+}
+
+// The centre (mm) of a round hole exported as two half circles.
+function holeCentre(hole is array) returns array
+{
+    return [(hole[0] + hole[3]) / 2, (hole[1] + hole[4]) / 2];
+}
+
+export function sheet()
+{
+    // Turning over (Nest's External tab): the side plate's holes come out mirrored about x = w / 2.
+    {
+        const c = newContext();
+        const t = extScene(c);
+        var e = exportOf(c, extBase([item(t[0], 1)]));
+        const side = parseJson(e.forTool).parts[0];
+        const hole = holeCentre(side.holes[0]);
+        const name = nameOf(c, t[0]);
+        e.layout = "[{\"id\" : \"" ~ name ~ "\", \"x\" : 100, \"y\" : 100, \"flip\" : true}]";
+        check(runExternal(c, newId() + "e", e) == "", "flip: a part either side up may be turned over");
+        const bb = boxOf(c, t[0]);
+        check(abs(bb.minCorner[0] / MM - 100) < 1e-3 && abs(bb.minCorner[1] / MM - 100) < 1e-3 && abs(bb.minCorner[2] / MM) < 1e-3 &&
+                abs(bb.maxCorner[2] / MM - 12) < 1e-3, "flip: still in its box, on the sheet");
+        check(!solidAt(c, t[0], 100 + side.w - hole[0], 100 + hole[1], 6), "flip: the hole is mirrored about the middle");
+    }
+    {
+        const c = newContext();
+        const t = extScene(c);
+        var e = exportOf(c, extBase([item(t[1], 1)]));
+        e.layout = "[{\"id\" : \"" ~ nameOf(c, t[1]) ~ "\", \"x\" : 100, \"y\" : 100, \"flip\" : true}]";
+        check(match(runExternal(c, newId() + "e", e), "error: .*cannot be turned over.*").hasMatch, "flip: a part with a pocket may not be turned over");
+        e.layout = "{\"settings\" : {\"sheet\" : {\"width\" : 1000, \"height\" : 600, \"margin\" : 10}, \"distance\" : 5}, \"placements\" : [{\"id\" : \"" ~
+            nameOf(c, t[1]) ~ "\", \"x\" : 100, \"y\" : 100}]}";
+        check(match(runExternal(c, newId() + "f", e), "error: .*another sheet or distance.*").hasMatch, "settings: a layout made for another distance is an error");
+        e.layout = replace(e.layout, "\"distance\" : 5", "\"distance\" : 7");
+        check(runExternal(c, newId() + "g", e) == "", "settings: the same settings pass");
+    }
+
+    // Sheet layout: the export is on the parts after every rebuild, no button.
+    const scene = function(c) { const t = extScene(c); return { "t" : t, "d" : sheetBase([item(t[0], 1), item(t[1], 1), item(t[2], 3)]) }; };
+    const at = function(id, copy, x, y, check) { return "{\"id\":\"" ~ id ~ "\",\"copy\":" ~ copy ~ ",\"x\":" ~ x ~ ",\"y\":" ~ y ~ ",\"check\":\"" ~ check ~ "\"}"; };
+    var checks = {};
+    var shown = undefined;      // returned, for --step
+    {
+        const c = newContext();
+        const s = scene(c);
+        const before = boxOf(c, s.t[2]);
+        check(runSheet(c, newId() + "s", s.d) == "", "sheet layout: no layout yet, no warning");
+        const found = sheetExport(c);
+        check(found.count == 3 && found.parsed.format == "nest-layout 3" && size(found.parsed.parts) == 3 && found.parsed.settings.distance == 7,
+            "sheet layout: the export is on the parts");
+        check(found.parsed.parts[0].id == "1" && found.parsed.parts[2].copies == 3 && found.parsed.parts[2].up == "any", "sheet layout: ids are the list's order");
+        check(boxOf(c, s.t[2]) == before, "sheet layout: without a layout nothing moves");
+        for (var p in found.parsed.parts)
+            checks[p.id] = p.check;
+    }
+    {
+        // Discs 1 mm apart: Sheet layout leaves the distance to the tool.
+        const c = newContext();
+        var s = scene(c);
+        s.d.layout = "{\"placements\":[" ~ at("3", 0, 20, 20, checks["3"]) ~ "," ~ at("3", 1, 61, 20, checks["3"]) ~ "," ~ at("3", 2, 102, 20, checks["3"]) ~ "," ~
+            at("1", 0, 20, 100, checks["1"]) ~ "," ~ at("2", 0, 700, 100, checks["2"]) ~ "]}";
+        const warning = runSheet(c, newId() + "s", s.d);
+        check(warning == "", "sheet layout: applied, parts closer than the distance too (" ~ warning ~ ")");
+        check(abs(boxOf(c, s.t[2]).minCorner[0] / MM - 20) < 1e-3 && abs(boxOf(c, s.t[1]).minCorner[0] / MM - 700) < 1e-3, "sheet layout: parts where the layout says");
+        check(sheetExport(c).count == 3, "sheet layout: the export is still there, on the originals only");
+        shown = c;
+    }
+    {
+        const c = newContext();
+        var s = scene(c);
+        s.d.layout = "{\"placements\":[" ~ at("2", 0, 700, 100, "1,2,3") ~ "," ~ at("1", 0, 20, 100, checks["1"]) ~ "]}";
+        const warning = runSheet(c, newId() + "s", s.d);
+        check(match(warning, ".*[Cc]hanged since the layout was made: part 2.*").hasMatch, "sheet layout: a part whose check differs is parked, with a warning (" ~ warning ~ ")");
+    }
+    {
+        const c = newContext();
+        var s = scene(c);
+        const before = boxOf(c, s.t[1]);
+        s.d.layout = "{bad";
+        const warning = runSheet(c, newId() + "s", s.d);
+        check(match(warning, ".*not valid JSON.*").hasMatch && boxOf(c, s.t[1]) == before && sheetExport(c).count == 3,
+            "sheet layout: a layout that cannot be read is a warning; nothing moves and the export stays");
+    }
+    {
+        const c = newContext();
+        var s = scene(c);
+        s.d.layout = "{\"placements\":[" ~ at("2", 0, 5, 100, checks["2"]) ~ "]}";
+        check(match(runSheet(c, newId() + "s", s.d), ".*outside the sheet margins.*").hasMatch, "sheet layout: past the margin is parked, with a warning");
+    }
+    {
+        const c = newContext();
+        var s = scene(c);
+        s.d.layout = "{\"placements\":[{\"id\":\"1\",\"x\":100,\"y\":100,\"flip\":true,\"check\":\"" ~ checks["1"] ~ "\"}]}";
+        const warning = runSheet(c, newId() + "s", s.d);
+        check(match(warning, ".*not in the layout.*").hasMatch && !match(warning, ".*turned over.*").hasMatch, "sheet layout: flip works; parts left out are parked");
+    }
+    {
+        const c = newContext();
+        var s = scene(c);
+        s.d.layout = "{\"placements\":[{\"id\":\"2\",\"x\":100,\"y\":100,\"flip\":true,\"check\":\"" ~ checks["2"] ~ "\"}]}";
+        check(match(runSheet(c, newId() + "s", s.d), ".*cannot be turned over.*").hasMatch, "sheet layout: no flip for a part with a top side");
+    }
+    return shown;
+}
+
+// ---- splines go out exactly. Needs an fsrun with evApproximateBSplineCurve. Run with --entry splines. ----
+
+// A 6 mm plate: a fitted spline from (0, 0) through (40, 25) and (90, 10) to (120, 40), closed by two lines; with a closed
+// fitted spline cut through it as a hole when "hole" is set.
+function splinePlate(context is Context, id is Id, hole is boolean) returns Query
+{
+    const sk = newSketchOnPlane(context, id + "sk", { "sketchPlane" : XY_PLANE });
+    skFitSpline(sk, "s", { "points" : [vector(0, 0) * MM, vector(40, 25) * MM, vector(90, 10) * MM, vector(120, 40) * MM] });
+    skLineSegment(sk, "a", { "start" : vector(120, 40) * MM, "end" : vector(0, 90) * MM });
+    skLineSegment(sk, "b", { "start" : vector(0, 90) * MM, "end" : vector(0, 0) * MM });
+    skSolve(sk);
+    opExtrude(context, id + "ex", { "entities" : qSketchRegion(id + "sk"), "direction" : vector(0, 0, 1), "endBound" : BoundingType.BLIND, "endDepth" : 6 * MM });
+    opDeleteBodies(context, id + "del", { "entities" : qCreatedBy(id + "sk", EntityType.BODY) });
+    const body = qUnion(evaluateQuery(context, qCreatedBy(id + "ex", EntityType.BODY)));
+    if (hole)
+    {
+        const cut = newSketchOnPlane(context, id + "cut", { "sketchPlane" : XY_PLANE });
+        skFitSpline(cut, "c", { "points" : [vector(20, 40) * MM, vector(35, 45) * MM, vector(30, 60) * MM, vector(15, 55) * MM, vector(20, 40) * MM] });
+        skSolve(cut);
+        opExtrude(context, id + "tool", { "entities" : qSketchRegion(id + "cut"), "direction" : vector(0, 0, 1), "startBound" : BoundingType.BLIND,
+                    "startDepth" : 1 * MM, "endBound" : BoundingType.BLIND, "endDepth" : 7 * MM });
+        opBoolean(context, id + "sub", { "tools" : qCreatedBy(id + "tool", EntityType.BODY), "targets" : body, "operationType" : BooleanOperationType.SUBTRACTION });
+        opDeleteBodies(context, id + "del2", { "entities" : qCreatedBy(id + "cut", EntityType.BODY) });
+    }
+    return body;
+}
+
+// A B-spline's point at u (0 to 1), by de Boor, with its weights.
+function splineAt(s is map, u is number) returns array
+{
+    const p = s.degree;
+    const k = s.knots;
+    const n = size(s.points) / 2;
+    var span = p;
+    while (span < n - 1 && u >= k[span + 1])
+        span += 1;
+    var d = [];
+    for (var j = 0; j <= p; j += 1)
+    {
+        const i = span - p + j;
+        const w = s.weights == undefined ? 1 : s.weights[i];
+        d = append(d, [s.points[2 * i] * w, s.points[2 * i + 1] * w, w]);
+    }
+    for (var r = 1; r <= p; r += 1)
+        for (var j = p; j >= r; j -= 1)
+        {
+            const i = span - p + j;
+            const a = (u - k[i]) / (k[i + p - r + 1] - k[i]);
+            d[j] = [(1 - a) * d[j - 1][0] + a * d[j][0], (1 - a) * d[j - 1][1] + a * d[j][1], (1 - a) * d[j - 1][2] + a * d[j][2]];
+        }
+    return [d[p][0] / d[p][2], d[p][1] / d[p][2]];
+}
+
+export function splines()
+{
+    const c = newContext();
+    const body = splinePlate(c, newId() + "p", true);
+    setProperty(c, { "entities" : body, "propertyType" : PropertyType.NAME, "value" : "Wave" });
+    var e = exportOf(c, extBase([item(body, 1)]));
+    println(e.forTool);
+    const part = parseJson(e.forTool).parts[0];
+    var spline = undefined;
+    var at = -1;
+    for (var i = 0; i < size(part.outline); i += 3)
+        if (part.outline[i + 2] is map)
+        {
+            spline = part.outline[i + 2];
+            at = i;
+        }
+    check(spline != undefined && size(part.outline) == 9, "splines: the outline is the spline and two lines");
+    const next = (at + 3) % size(part.outline);
+    const first = splineAt(spline, 0);
+    const last = splineAt(spline, 1);
+    check(abs(first[0] - part.outline[at]) < 0.002 && abs(first[1] - part.outline[at + 1]) < 0.002 &&
+            abs(last[0] - part.outline[next]) < 0.002 && abs(last[1] - part.outline[next + 1]) < 0.002, "splines: the spline runs from its entry to the next");
+    check(ringAreaWith(part.outline) > 0, "splines: the outline runs counterclockwise");
+    check(part.up == "any" && part.holes != undefined && size(part.holes) == 1 && size(part.holes[0]) == 3 && part.holes[0][2] is map,
+        "splines: the closed spline hole is one piece");
+    // The exported spline passes through the fitted points, in the part's flat frame: compare distances between them.
+    var through = [];
+    for (var k = 0; k <= 400; k += 1)
+        through = append(through, splineAt(spline, k / 400));
+    var near = 0;
+    for (var q in through)
+        near = max(near, 0);
+    const length = function(points) { var l = 0; for (var k = 1; k < size(points); k += 1) l += sqrt((points[k][0] - points[k - 1][0]) ^ 2 + (points[k][1] - points[k - 1][1]) ^ 2); return l; };
+    const edges = evaluateQuery(c, qGeometry(qOwnedByBody(body, EntityType.EDGE), GeometryType.OTHER_CURVE));
+    var lengths = [];
+    for (var edge in edges)
+        lengths = append(lengths, evLength(c, { "entities" : edge }) / MM);
+    var matched = false;
+    for (var l in lengths)
+        matched = matched || abs(l - length(through)) < 0.01;
+    check(matched, "splines: the exported spline is as long as the edge (" ~ length(through) ~ " mm)");
+    // Placed by a layout, turned over: Sheet layout takes it.
+    const s = newContext();
+    const b2 = splinePlate(s, newId() + "p", true);
+    var d = sheetBase([item(b2, 1)]);
+    check(runSheet(s, newId() + "a", d) == "", "splines: Sheet layout exports it");
+    const check3 = sheetExport(s).parsed.parts[0].check;
+    d.layout = "{\"placements\":[{\"id\":\"1\",\"x\":100,\"y\":100,\"angle\":30,\"flip\":true,\"check\":\"" ~ check3 ~ "\"}]}";
+    check(runSheet(s, newId() + "b", d) == "", "splines: placed turned over and turned");
+    return c;
+}
+
+// The signed area of a loop's corners (enough to tell which way it runs).
+function ringAreaWith(flat is array) returns number
+{
+    var area = 0;
+    for (var i = 0; i < size(flat); i += 3)
+    {
+        const n = (i + 3) % size(flat);
+        area += flat[i] * flat[n + 1] - flat[n] * flat[i + 1];
+    }
+    return area;
 }
 
 // ---- Sean's plates (tests/data/sean-plates.step, made with tests/step_plates.py). Run with --entry sean. ----

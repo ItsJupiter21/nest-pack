@@ -60,7 +60,9 @@ function nestOffSheet(context is Context, definition is map, body is Query, slot
 }
 
 // Moves the parts to their placements: definition holds the sheet (nested* values), the placements and the
-// display settings. A part without a usable placement is parked left of the sheets with a warning that
+// display settings; "distanceCheck" false skips measuring the distance between parts, "parkErrors" true parks parts that
+// break the rules instead of failing. A placement with "flip" turns the part over first (nestTurnOver). A part without
+// a usable placement is parked left of the sheets with a warning that
 // ends with "again".
 export function nestPlace(context is Context, id is Id, definition is map, parts is array, again is string, strict is boolean)
 {
@@ -129,7 +131,8 @@ export function nestPlace(context is Context, id is Id, definition is map, parts
                 waiting = append(waiting, { "part" : part, "body" : body, "now" : identityTransform() });
                 continue;
             }
-            const now = base * nestTurn(vector(pitch * p.sheet + nestLength(p.x), nestLength(p.y)), p.angle / 1000) * part.flat.transform;
+            const over = p.flip == true ? nestTurnOver(part.flat) : identityTransform();
+            const now = base * nestTurn(vector(pitch * p.sheet + nestLength(p.x), nestLength(p.y)), p.angle / 1000) * over * part.flat.transform;
             opTransform(context, id + ("place" ~ count), { "bodies" : body, "transform" : now });
             // Parts whose rectangles are too close interlock by their outlines. A part may have changed
             // within its slot, so those are measured.
@@ -140,7 +143,7 @@ export function nestPlace(context is Context, id is Id, definition is map, parts
                 continue;
             }
             var clash = false;
-            for (var other in kept)
+            for (var other in (definition.distanceCheck == false ? [] : kept))
             {
                 if (other.slot.sheet == slot.sheet && slot.x < other.slot.x + other.slot.w + gap - NEST_TOLERANCE &&
                     other.slot.x < slot.x + slot.w + gap - NEST_TOLERANCE && slot.y < other.slot.y + other.slot.h + gap - NEST_TOLERANCE &&
@@ -156,8 +159,9 @@ export function nestPlace(context is Context, id is Id, definition is map, parts
             else
                 kept = append(kept, { "slot" : slot, "body" : body });
         }
-    // A layout from elsewhere that breaks the rules is an error: nothing moves until it is fixed.
-    if (strict)
+    // A layout from elsewhere that breaks the rules is an error: nothing moves until it is fixed. (Sheet layout parks those
+    // parts instead, so its export stays readable.)
+    if (strict && definition.parkErrors != true)
     {
         var bad = [];
         var close = 0;

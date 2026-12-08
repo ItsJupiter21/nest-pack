@@ -275,6 +275,14 @@ export function nestSlot(p is map) returns map
         };
 }
 
+// Turns a part lying flat over about its frame's y axis and keeps it in its box: x becomes w - x, z becomes t - z. Seen
+// from above, its outline is mirrored about the line x = w / 2.
+export function nestTurnOver(flat is map) returns Transform
+{
+    return transform(vector(nestLength(flat.w), 0 * meter, nestLength(flat.t))) *
+        rotationAround(line(vector(0, 0, 0) * meter, vector(0, 1, 0)), 180 * degree);
+}
+
 // Turn about the origin by an angle in degrees, then move.
 export function nestTurn(move is Vector, angle is number) returns Transform
 {
@@ -299,4 +307,78 @@ export function nestSettings(definition is map) returns map
             "nestedMargin" : nestUmUp(definition.margin),
             "nestedDistance" : nestUmUp(definition.distance)
         };
+}
+
+// ---- parameters shared by the Local and External tabs, and Sheet layout ----
+
+export predicate nestPartsPredicate(definition is map)
+{
+    annotation { "Name" : "Choose parts by", "Default" : NestPick.THICKNESS, "UIHint" : [UIHint.REMEMBER_PREVIOUS_VALUE, UIHint.SHOW_LABEL] }
+    definition.pick is NestPick;
+
+    if (definition.pick == NestPick.THICKNESS)
+    {
+        annotation { "Name" : "Thickness", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE,
+                    "Description" : "Every solid of this thickness is nested once. List a part below only to give it copies, a top face or a grain." }
+        isLength(definition.thickness, NEST_THICKNESS);
+
+        annotation { "Name" : "Leave out", "Filter" : EntityType.BODY && BodyType.SOLID }
+        definition.leaveOut is Query;
+    }
+
+    annotation { "Name" : "Parts", "Item name" : "part", "Driven query" : "part", "Item label template" : "#part (#copies)",
+                "UIHint" : [UIHint.COLLAPSE_ARRAY_ITEMS] }
+    definition.items is array;
+    for (var item in definition.items)
+    {
+        annotation { "Name" : "Part", "Filter" : EntityType.BODY && BodyType.SOLID && ModifiableEntityOnly.YES, "MaxNumberOfPicks" : 1 }
+        item.part is Query;
+
+        annotation { "Name" : "Copies", "Description" : "How many of this part in total." }
+        isInteger(item.copies, NEST_COPIES);
+
+        annotation { "Name" : "Top face", "Description" : "The face that ends up on top. Default: the largest face goes down, so pockets face up.", "Filter" : EntityType.FACE && GeometryType.PLANE, "MaxNumberOfPicks" : 1 }
+        item.topFace is Query;
+
+        annotation { "Name" : "Keep grain direction" }
+        item.keepGrain is boolean;
+
+        if (item.keepGrain)
+        {
+            annotation { "Name" : "Edge along the grain", "Filter" : EntityType.EDGE && GeometryType.LINE, "MaxNumberOfPicks" : 1 }
+            item.grainEdge is Query;
+        }
+    }
+}
+
+export predicate nestSheetPredicate(definition is map)
+{
+    annotation { "Group Name" : "Sheet", "Collapsed By Default" : true }
+    {
+        annotation { "Name" : "Width", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE }
+        isLength(definition.width, NEST_SHEET_WIDTH);
+
+        annotation { "Name" : "Height", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE }
+        isLength(definition.height, NEST_SHEET_HEIGHT);
+
+        annotation { "Name" : "Edge margin", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE,
+                    "Description" : "Space kept free along the sheet's edges." }
+        isLength(definition.margin, NEST_MARGIN);
+
+        annotation { "Name" : "Grain", "UIHint" : [UIHint.REMEMBER_PREVIOUS_VALUE, UIHint.SHOW_LABEL],
+                    "Description" : "Which way the sheet's grain runs. Only parts set to keep their grain follow it." }
+        definition.grain is NestGrain;
+
+        annotation { "Name" : "Corner", "Filter" : BodyType.MATE_CONNECTOR, "MaxNumberOfPicks" : 1,
+                    "Description" : "A mate connector for the first sheet's lower left corner. Default: the Part Studio origin, or above the last Nest." }
+        definition.corner is Query;
+
+        annotation { "Name" : "Outlines", "Default" : true, "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE,
+                    "Description" : "Draws each sheet's outline." }
+        definition.outlines is boolean;
+
+        annotation { "Name" : "Solids", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE,
+                    "Description" : "Makes each sheet a solid, for use as stock in CAM." }
+        definition.stock is boolean;
+    }
 }

@@ -17,7 +17,8 @@ One Feature Studio per file, each a tab of the same name in Nest's document, imp
 | `nestPack.fs` | Packing by outline, sheet by sheet |
 | `nestUi.fs` | The dialog's shared parameters and the Nest button |
 | `nestPlace.fs` | Applying stored placements; parking what no longer fits |
-| `nestExternal.fs` | The External tab: export and layout reading |
+| `nestExternal.fs` | The External tab: export and layout reading (Nest and Sheet layout) |
+| `sheetLayout.fs` | The Sheet layout feature |
 
 Uploading: leaves first (`nestCommon.fs`, `nestRects.fs`, ...), putting each new microversion into the import lines of
 the files that import it, then those.
@@ -75,49 +76,86 @@ and keeps each tab's own layout. On the External tab, Fit by outline and the Nes
 In the link only `%`, `#` and spaces are encoded (`%25`, `%23`, `%20`; a browser may encode more): the page reads
 it with `decodeURIComponent(location.hash.slice(6))`. An export too long for the link leaves *Link* empty.
 
-Each box holds up to 100,000 characters (six side plates take about 4,000). An app can do the same through the API: read the feature's `forTool` parameter after pressing Export, write
-`layout`.
+Each box holds up to 100,000 characters (six side plates take about 4,000). An app should use Sheet layout instead (below).
 
 ### Format
 
-Millimetres. **y points up** (SVG points down: flip it). Sheets and copies count from 0.
+Millimetres. **y points up** (SVG points down: flip it). Sheets and copies count from 0. Nest exports what is there
+and changes nothing: no padding, no growing, no curve turned into points. Flattening and keeping the distance are the
+layout tool's job.
 
-Exported (`forTool`):
+Exported (`forTool`, or the Sheet layout attribute):
 
-    {"format":"nest-layout 2","units":"mm",
-     "sheet":{"width":1000,"height":600,"margin":10},
-     "distance":10.02,
-     "parts":[{"id":"Side plate","copies":2,"w":618.5,"h":300.89,
-               "outline":[0,0,0, 594.22,0,0.767327, 606.36,45.32,0, ...],
-               "holes":[[140.2,141.79,-1, 76.2,141.79,-1]],
+    {"format":"nest-layout 3","units":"mm",
+     "settings":{"sheet":{"width":1000,"height":600,"margin":10},"distance":7,"grain":"width"},
+     "parts":[{"id":"Side plate","copies":2,"w":618.504,"h":300.888,"t":12,"up":"any",
+               "check":"618504,300888,10638546",
+               "outline":[0,0,0, 594.216,0,0.767327, 606.36,45.321,0, ...],
+               "holes":[[140.2,141.788,-1, 76.2,141.788,-1], ...],
                "angles":[0,180]}]}
 
-- `outline`: the part seen from above, lying flat with its box's low corner at (0, 0); flat x, y, bulge triples,
-  counterclockwise. Each point starts a piece to the next point (the last one back to the first): straight when
-  bulge is 0, else an arc, as in DXF: bulge = tan(angle / 4), positive turning counterclockwise, so 1 is a half
-  circle. No arc is more than a half circle (a round hole is two). Flat arcs are exact; other curves (splines,
-  ellipses) are straight pieces. A part whose outline is not one simple loop exports its rectangle.
-- `holes`: the same, clockwise, only holes through the part (never pockets), and only those big enough for the
-  smallest part.
+- `settings`: as set in the dialog. `distance` is the smallest gap between parts. Parts keep `margin` from the sheet's
+  edges. `grain` is the way the sheet's grain runs.
+- `outline`: the part seen from above, lying flat with its box's low corner at (0, 0), counterclockwise. It is a flat
+  list of x, y, edge triples. Each triple starts a piece that runs to the next triple's point (the last one back to the
+  first; a loop of one triple runs back to its own point). `edge` is one of:
+  - `0`: a straight piece.
+  - A number: an arc, as in DXF: bulge = tan(sweep / 4), positive turning counterclockwise. 1 is a half circle; a
+    full circle is two half circles.
+  - An object: an exact B-spline, `{"degree":3,"knots":[0,0,0,0,0.4,1,1,1,1],"points":[x,y, x,y, ...]}`, plus
+    `"weights"` when rational (ellipses come out as rational splines) and `"periodic":true` for a periodic one. Knots
+    run from 0 to 1; the first and last control points are the piece's ends.
+
+  The outline comes from the faces lying flat at the bottom and the top: the larger of the two, when it holds the
+  other. Otherwise (or for a part without flat faces) it is the part's rectangle.
+- `holes`: the same, clockwise: every hole through the part, whatever its size; never pockets. Where the hole is
+  narrower at one side (a counterbore), the narrower outline.
+- `t`: thickness. `up`: `"any"` when the part is the same either side up (only faces lying flat at its bottom or top
+  or standing upright, and no picked top face), so the layout may turn it over. `"fixed"` when it has a top side
+  (pockets, chamfers, a picked top face).
 - `angles`: only for a part that keeps its grain: the angles it may lie at. Without it, any angle.
-- `distance`: the gap the tool must keep between parts: the feature's distance plus 0.02 mm for rounding to 0.01 mm,
-  plus room for curves drawn as straight pieces if there are any. Parts keep `margin` from the sheet's edges.
+- `check`: the part's box (micrometres) and footprint (hundredths of mm²) as exported. A layout tool echoes it back,
+  so a part changed since can be told apart.
 - For SVG (y down): a piece from p to q with bulge b is `A r r 0 large sweep q` with r = |pq| / (2 sin(2 atan|b|)),
-  large = 0 (no arc passes a half circle) and sweep = 1 when b < 0. (Flipping y keeps the picture, so b > 0 still
-  turns counterclockwise on screen, and SVG's sweep 1 is clockwise on screen.)
+  large = 1 when |b| > 1 and sweep = 1 when b < 0. (Flipping y keeps the picture, so b > 0 still turns
+  counterclockwise on screen, and SVG's sweep 1 is clockwise on screen.)
 
 Layout (`layout`), either this or just the list:
 
-    {"placements":[{"id":"Side plate","copy":0,"sheet":0,"x":10,"y":10,"angle":0},
-                   {"id":"Side plate","copy":1,"sheet":0,"x":628.5,"y":590,"angle":180}]}
+    {"settings":{"sheet":{"width":1000,"height":600,"margin":10},"distance":7},
+     "placements":[{"id":"Side plate","copy":0,"sheet":0,"x":10,"y":10,"angle":0,"check":"618504,300888,10638546"},
+                   {"id":"Side plate","copy":1,"sheet":0,"x":628.5,"y":590,"angle":180,"flip":true}]}
+
+Each part's outline is first mirrored if `flip` is true: x becomes w - x, the part turned over about its own y axis
+(only for `"up":"any"`). It is then turned counterclockwise by `angle` degrees about (0, 0), and moved by (`x`, `y`) from
+the sheet's lower left corner (the sheet's own corner, not the margin's). `copy` may be left out: copies are then
+taken in turn. `sheet` defaults to 0, `angle` to 0. Parts left out of the layout are parked.
+
+- `settings` (optional): the settings the layout was made for. When they differ from the dialog's, Nest fails and
+  Sheet layout warns.
+- `check` (optional for Nest, needed for Sheet layout): the part's `check` from the export. A placement whose check
+  differs is not used: the part is parked with a warning.
 
 Samples: `doc/external-sample-export.json` (Jupiter's side plate, a plate with a hole and a pocket, a disc; 1000 x 600
 sheet, distance 10), `doc/external-sample-layout.json` (Nest's own layout of them, as a layout tool would send it) and
 `doc/external-sample-sean-export.json` (two sets of Sean's plates).
 
-Each part's outline is turned counterclockwise by `angle` degrees about (0, 0), then moved by (`x`, `y`) from the
-sheet's lower left corner (the sheet's own corner, not the margin's). `copy` may be left out: copies are then
-taken in turn. `sheet` defaults to 0, `angle` to 0. Parts left out of the layout are parked.
+Format 2 (before December 2026) is not read any more: export again.
+
+## Sheet layout
+
+`sheetLayout.fs` is the External tab on its own, for layout tools that work through Onshape's API (FRCDesignApp). It
+has the same parts and sheet settings as Nest, plus *Layout*, and no buttons. It never packs and does nothing slow:
+
+- On every rebuild, it writes the export onto the parts as attribute `nestSheetLayout`. Every part listed gets
+  `{feature, id}`, and the first also gets `export` (the text above). The ids are `"1"`, `"2"`, ... in list order.
+  A tool reads them with one call to the FeatureScript evaluate endpoint, returning
+  `getAttributes(context, { "entities" : qHasAttribute("nestSheetLayout") })`, and maps ids to part ids through the
+  bodies the attributes sit on.
+- The tool writes its layout into the feature's `layout` parameter. Each placement needs the part's `check`.
+- Then it moves the parts there. It only checks what is cheap: ids, copies, checks, the margins. It does not measure
+  the distance between parts (the tool keeps it). Problems are warnings, never errors (an error would undo the export):
+  the part is parked left of the sheets, or for a layout that cannot be read nothing moves.
 
 ## Local test
 
@@ -131,6 +169,8 @@ taken in turn. `sheet` defaults to 0, `angle` to 0. Parts left out of the layout
     fsrun run tests/nest-test.fs --import-root . --entry plates --steps 900000000 --step /tmp/nest.step   # Jupiter's side plates
     fsrun run tests/nest-test.fs --import-root . --entry speed --step /tmp/nest.step    # 30 shaped parts
     fsrun run tests/nest-test.fs --import-root . --entry external --steps 900000000 --step /tmp/nest.step # External tab
+    fsrun run tests/nest-test.fs --import-root . --entry sheet --steps 900000000      # flip, settings echo, Sheet layout
+    fsrun run tests/nest-test.fs --import-root . --entry splines --steps 900000000    # exact splines (needs evApproximateBSplineCurve)
     fsrun run tests/nest-test.fs --import-root . --entry sean --steps 900000000 --step /tmp/nest.step     # Sean's plates
 
 Sean's plates come from `tests/data/sean-plates.step` through `tests/step_plates.py` (any flat plates from an Onshape
@@ -160,3 +200,10 @@ remembered values are only checked in Onshape (list below).
     button takes with 30 parts (here 4 s more than without it; 120 parts: 7 s more), and the rebuild time (interlocked pairs are measured), 1 s here for 30 parts.
 11. External tab: switch tabs back and forth (settings stay). Export, then copy the text out of the box (about 4,000 characters for six side plates: does the
     box hold it, and does it copy whole?). Paste a layout back; change a part and see it parked.
+12. Format 3: Export a part with a spline side and a spline hole (also cut through after an extrude, and an ellipse). Check
+    the spline's ends match its neighbours' points and it runs the outline's way. A counterbored hole exports its narrow
+    side. `up` is `"any"` for a plain plate and `"fixed"` with a pocket or a chamfer.
+13. Sheet layout: insert it, pick parts, rebuild. The FeatureScript evaluate call with `qHasAttribute("nestSheetLayout")`
+    returns the export. Write a layout through the API: the parts move. Change a part: it is parked with a warning. Write
+    bad JSON: a warning, nothing moves, the export is still readable. A placement with `flip`: the part turned over.
+    Rebuild time with 30 parts (it exports on every rebuild).

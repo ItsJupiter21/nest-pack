@@ -40,7 +40,7 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         nestPartsPredicate(definition);
 
         annotation { "Name" : "Distance between parts", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE,
-                    "Description" : "The smallest gap left between parts, usually the tool diameter plus a little. It does not apply at the sheet's edge, which has its own margin. Local: changing it here nests again. External: the exported distance adds a little room for curves." }
+                    "Description" : "The smallest gap left between parts, usually the tool diameter plus a little. It does not apply at the sheet's edge, which has its own margin. Local: changing it here nests again. External: exported as it is; the layout tool keeps it." }
         isLength(definition.distance, NEST_DISTANCE);
 
         if (definition.runner == NestRunner.LOCAL)
