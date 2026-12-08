@@ -496,7 +496,8 @@ export function nestExternalEditLogic(context is Context, id is Id, oldDefinitio
     if (clickedButton != "exportParts")
         return definition;
     const exported = nestExport(context, definition);
-    definition.forTool = exported.text;
+    // The box holds 100,000 characters: a longer export leaves it empty, and the feature says so (Sheet layout has no limit).
+    definition.forTool = length(exported.text) <= 100000 ? exported.text : "";
     definition.exported = exported.sizes;
     return definition;
 }

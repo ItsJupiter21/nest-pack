@@ -7,9 +7,9 @@ export import(path : "cfdbcb74b4635e582b1bc6fe", version : "9a67c8768c43e797b40f
 export import(path : "fa137f22fde09fba9b9e6cf2", version : "947a9228080a6a7fdb9c5df7"); // nestRects.fs
 export import(path : "d0e47ce81be9f6992aaacb51", version : "dfa4e073c36ccf01845bcfb1"); // nestOutline.fs
 export import(path : "6819ff45e89650a7245fb620", version : "f41689e82e5ca05b840439ca"); // nestPack.fs
-export import(path : "74f37d3f3a4304cbc8cd3003", version : "537a80120ed968a85d037c70"); // nestUi.fs
+export import(path : "74f37d3f3a4304cbc8cd3003", version : "7091b440239386a10144c36a"); // nestUi.fs
 export import(path : "0e202c45ef96bed868390e43", version : "951d0b937959498e71e13340"); // nestPlace.fs
-export import(path : "cc919496b674304a85e9a0a4", version : "4fb090ce78680f775e4f6f60"); // nestExternal.fs
+export import(path : "cc919496b674304a85e9a0a4", version : "00fd80c71bf0b52e58394a76"); // nestExternal.fs
 
 // Nest: lays picked flat parts on sheets and keeps them there. Pressing the Nest button packs the
 // parts' rectangles (editing logic) and stores the result in hidden parameters; regenerating only
@@ -131,6 +131,12 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         const parts = nestParts(context, definition);
         if (definition.runner == NestRunner.EXTERNAL)
         {
+            if (definition.forTool == "" && size(definition.exported) > 0 && definition.layout == "")
+            {
+                reportFeatureWarning(context, id, "The export is longer than the 100,000 characters the box holds. Export fewer parts per Nest, " ~
+                        "or use Sheet layout with a layout tool that reads it from Onshape.");
+                return;
+            }
             if (definition.layout == "")
             {
                 reportFeatureInfo(context, id, definition.forTool == "" ? "Press Export, paste the Link into a browser (or copy the exported parts into another tool), and paste the layout below." :
