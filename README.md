@@ -103,8 +103,14 @@ Exported (`forTool`, or the Sheet layout attribute):
   - A number: an arc, as in DXF: bulge = tan(sweep / 4), positive turning counterclockwise. 1 is a half circle; a
     full circle is two half circles.
   - An object: an exact B-spline, `{"degree":3,"knots":[0,0,0,0,0.4,1,1,1,1],"points":[x,y, x,y, ...]}`, plus
-    `"weights"` when rational (ellipses come out as rational splines) and `"periodic":true` for a periodic one. Knots
-    run from 0 to 1; the first and last control points are the piece's ends.
+    `"weights"` when rational (ellipses come out as rational splines) and `"periodic":true` for a periodic one. As in
+    Onshape, there are `degree + 1 + points` knots, and the curve is u from 0 to 1 (knots number `degree` to
+    `knots - 1 - degree`). Clamped (not periodic): knots start and end with `degree + 1` equal knots, and the first and
+    last control points are the piece's ends. Periodic: `degree` helper knots on each side lie outside 0 to 1, and the
+    last `degree` control points repeat the first (to be confirmed in Onshape); evaluate it with plain de Boor over
+    0 to 1.
+  - A loop of one triple is a closed spline (one edge that ends where it starts), periodic or clamped. Full circles
+    are always two half circles.
 
   The outline comes from the faces lying flat at the bottom and the top: the larger of the two, when it holds the
   other. Otherwise (or for a part without flat faces) it is the part's rectangle.
@@ -138,7 +144,9 @@ taken in turn. `sheet` defaults to 0, `angle` to 0. Parts left out of the layout
 
 Samples: `doc/external-sample-export.json` (Jupiter's side plate, a plate with a hole and a pocket, a disc; 1000 x 600
 sheet, distance 10), `doc/external-sample-layout.json` (Nest's own layout of them, as a layout tool would send it) and
-`doc/external-sample-sean-export.json` (two sets of Sean's plates).
+`doc/external-sample-sean-export.json` (two sets of Sean's plates), `doc/external-sample-teardrop-export.json` and
+`-layout.json` (a hole with a 280° arc, bulge over 1; the second copy turned over). Samples with splines, an ellipse
+and a periodic spline hole follow once fsrun can run them.
 
 Format 2 (before December 2026) is not read any more: export again.
 

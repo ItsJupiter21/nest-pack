@@ -345,9 +345,10 @@ function nestSplineText(s is map) returns string
     var points = "";
     for (var p in s.points)
         points = points ~ (points == "" ? "" : ",") ~ nestMm(p[0]) ~ "," ~ nestMm(p[1]);
-    // Knots from 0 to 1: the same curve, and six decimals are enough.
-    const a = s.knots[0];
-    const b = s.knots[size(s.knots) - 1];
+    // The curve's own stretch of knots (from knot "degree" to the degree-th from the end) becomes 0 to 1: the same curve,
+    // and six decimals are enough. A periodic spline's helper knots then lie outside 0 to 1.
+    const a = s.knots[s.degree];
+    const b = s.knots[size(s.knots) - 1 - s.degree];
     var knots = "";
     for (var k in s.knots)
         knots = knots ~ (knots == "" ? "" : ",") ~ nestDecimal((k - a) / (b - a), 6);
