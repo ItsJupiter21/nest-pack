@@ -3,7 +3,7 @@ FeatureScript 3132;
 import(path : "onshape/std/common.fs", version : "3132.0");
 export import(path : "cfdbcb74b4635e582b1bc6fe", version : "9a67c8768c43e797b40f8ff7"); // nestCommon.fs
 import(path : "0e202c45ef96bed868390e43", version : "951d0b937959498e71e13340"); // nestPlace.fs
-import(path : "cc919496b674304a85e9a0a4", version : "0abb99ae8380767623c3aa23"); // nestExternal.fs
+import(path : "cc919496b674304a85e9a0a4", version : "4fb090ce78680f775e4f6f60"); // nestExternal.fs
 
 // Sheet layout: Nest's External tab on its own, for layout tools that work through Onshape's API. On every rebuild it
 // writes the parts and the settings (format "nest-layout 3", README.md) into an attribute on the parts, and applies the
