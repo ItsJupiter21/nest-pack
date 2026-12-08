@@ -3,6 +3,25 @@
 Lays picked flat parts on sheets inside a Part Studio, for Onshape CAM. `nest.fs` is the source of truth; paste it
 into a Feature Studio. Derive the parts into a separate Part Studio first: Nest moves the parts it is given.
 
+## Files
+
+One Feature Studio per file, each a tab of the same name in Nest's document, importing the others by element id
+(`fsrun-imports.json` maps the ids to these files for fsrun):
+
+| File | What it holds |
+| --- | --- |
+| `nest.fs` | The feature (imports and re-exports the rest) |
+| `nestCommon.fs` | Enums, bounds and constants, units, how a part lies flat, the settings |
+| `nestRects.fs` | Packing rectangles; free spots for parked parts |
+| `nestOutline.fs` | Outlines seen from above; sliding parts together by them |
+| `nestPack.fs` | Packing by outline, sheet by sheet |
+| `nestUi.fs` | The dialog's shared parameters and the Nest button |
+| `nestPlace.fs` | Applying stored placements; parking what no longer fits |
+| `nestExternal.fs` | The External tab: export and layout reading |
+
+Uploading: leaves first (`nestCommon.fs`, `nestRects.fs`, ...), putting each new microversion into the import lines of
+the files that import it, then those.
+
 Icon and hover picture: `doc/icon.svg` (20 x 20, grey only, as Onshape shows feature icons) and
 `doc/description.png` (Onshape shrinks it to about 300 px), uploaded into Nest's document. `nest.fs` imports them by
 element id, which only works in that document (pasted elsewhere, drop the two `import` lines and the `"Icon"` and
