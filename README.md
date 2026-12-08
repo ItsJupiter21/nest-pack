@@ -11,6 +11,13 @@ SVGnest's `geometryutil.js` and `placementworker.js` and the Clipper library it 
 License; its notice is at the top of `clipper.js`). Each vendored file starts with a short note saying what was changed
 to load it as an ES module.
 
+## Website
+
+https://itsjupiter21.github.io/nest-pack/ : paste the export from Nest's External tab (or open Nest's Link,
+`#nest=<export>`), nest it, and copy the layout back into Nest. Everything runs in the browser. The page is
+`index.html` and `site/` in this repo, served by GitHub Pages from `master` (root); it loads `src/` as it is, so the
+page always runs this version of nest-pack.
+
 ## What it does with an export
 
 - **Reading** (`format.js`): `parseExport(text)` checks the text and gives `{ data }` or `{ error }` (a sentence for
@@ -75,6 +82,9 @@ in `index.js`; a page without a bundler can load `src/index.js` as it is.
   `gapEveryPiece` on 1500 random pairs from Nest's own v3 exports and the synthetic parts, a disc often inside a hole.
 - `npm run test:browser` (`node test/browser-run.js`): runs `startNesting` in headless Chromium (`chromium-browser`),
   with real module workers, and checks the layout it gives.
+- `python3 test/site_test.py chromium` (or `firefox`; needs the `websockets` package): the website in a real browser,
+  served from this repo: the messages, a pack of Sean's plates that passes the check, Stop, and a `#nest=` Link.
+  `--url https://itsjupiter21.github.io/nest-pack/` tries the live page instead.
 
 The fixtures `sample-*.json` are the 4481 page's "nest-layout 2" samples (read as v3 by `test/helpers.js`);
 `external-sample-teardrop-*.json` come from the featurescripts repo's `nest/doc/`.

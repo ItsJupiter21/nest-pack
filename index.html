@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>nest-pack</title>
+  <link rel="stylesheet" href="site/style.css">
+  <script type="module" src="site/page.js"></script>
+</head>
+
+<body>
+  <header>
+    <div class="inside">
+      <h1>nest-pack</h1>
+      <p>Packs flat parts onto sheets, in your browser</p>
+    </div>
+  </header>
+
+  <main class="inside">
+    <p class="note"><strong>WIP: Use at your own risk</strong></p>
+
+    <div id="nest">
+      <p>Made for the <a href="https://github.com/ItsJupiter21/featurescripts/tree/main/nest"><strong>Nest</strong>
+          feature Onshape</a> , choose External and paste below.
+        <label class="big" for="nestin">Exported parts</label>
+        <textarea id="nestin" rows="4" spellcheck="false" autocomplete="off"
+          placeholder='{"format":"nest-layout 3", ...}'></textarea>
+      <div class="row">
+        <button type="button" class="button" id="nestgo">Nest</button>
+        <span class="small">Runs locally, might take a while.</span>
+      </div>
+      <p class="problem" id="nestproblem" role="alert" hidden></p>
+
+      <section class="card" id="nestcard" aria-labelledby="nesthead" hidden>
+        <div class="busy" id="nestbusy">
+          <span class="spinner" id="nestspin" aria-hidden="true"></span>
+          <div>
+            <p id="nesthead"></p>
+            <p class="small" id="neststate"></p>
+          </div>
+          <button type="button" id="neststop">Stop</button>
+        </div>
+        <div class="body">
+          <figure class="view nestview" id="nestview"></figure>
+          <ul class="nestmissing" id="nestmissing" hidden></ul>
+          <label class="big" for="nestout">Layout</label>
+          <p class="small">Paste this into <em>Layout</em> in Nest.</p>
+          <textarea id="nestout" rows="3" readonly spellcheck="false"></textarea>
+          <div class="row">
+            <button type="button" class="button" id="nestcopy">Copy layout</button>
+            <span class="small" id="nestcopied" role="status"></span>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="inside">
+    <p>Nesting method from <a href="https://github.com/Jack000/SVGnest">SVGnest</a> by Jack Qiao
+      (<a href="SVGnest-LICENSE.txt">MIT licence</a>), using <a href="https://www.angusj.com">Clipper</a> by
+      Angus Johnson, translated to JavaScript by Timo (Boost licence).</p>
+    <p>Source: <a href="https://github.com/ItsJupiter21/nest-pack">nest-pack</a>. Made for the
+      <a href="https://github.com/ItsJupiter21/featurescripts/tree/main/nest">Nest FeatureScript</a>.</p>
+    <p><a href="LICENSE">MIT license</a></p>
+  </footer>
+</body>
+
+</html>
