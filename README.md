@@ -31,7 +31,8 @@ to load it as an ES module.
 - **Checking** (`check.js`): `checkLayout(data, layout)` measures margins and gaps exactly on arcs and on the dense
   polygons, and checks grain angles, turning over (`up`), copies, each placement's `check` (it must be the part's,
   unchanged), the `settings` echo, and that the text fits Sheet layout's "Layout" (100000 characters). The packer only
-  passes on layouts with no problems.
+  passes on layouts with no problems. `gap` skips pieces by their boxes, and holes that no part lies in or crosses, so
+  the many small through holes cost almost nothing; it gives the same answer as comparing every piece (`gapEveryPiece`).
 - **The layout** is what Sheet layout's "Layout" parameter takes, as JSON:
   `{ "settings": <the export's, as they were>, "placements": [{ "id", "copy", "sheet", "x", "y", "angle", "flip"?, "check" }] }`.
   The part's frame is mirrored (when `flip`), turned about its origin by `angle` degrees, then moved by (x, y).
@@ -60,7 +61,7 @@ For other tools that only need the geometry:
   round it should run. Throws an Error naming what is wrong.
 - `partLoops(part, "coarse" | "dense")` → `{ outline, holes }`, both of the above for a whole part (cached);
   `sampleLoops(part, count)` points along the true curves; `place(loop, angle, x, y, flip, w)`, `mirrorLoop`, `area`,
-  `box`, `gap`.
+  `box`, `gap`, `gapEveryPiece` (the same answer, slowly, for tests).
 
 Vite picks up the workers from the literal `new Worker(new URL("./pack-worker.js", import.meta.url), { type: "module" })`
 in `index.js`; a page without a bundler can load `src/index.js` as it is.
@@ -70,7 +71,8 @@ in `index.js`; a page without a bundler can load `src/index.js` as it is.
 - `npm test` (`node --test test/*.test.js`): the reader (polygons hold the part, against brute force, for arcs past
   a half circle, rational splines, a spline with a corner at a double knot, a periodic spline hole given the wrong way
   round), the checker (Nest's own layout and Sheet layout's teardrop sample pass; broken ones, wrong checks, settings
-  and flips are caught; a flip matches x → w − x), growth, and the packer (bounded tries).
+  and flips are caught; a flip matches x → w − x), growth, the packer (bounded tries), and `gap` against
+  `gapEveryPiece` on 1500 random pairs from Nest's own v3 exports and the synthetic parts, a disc often inside a hole.
 - `npm run test:browser` (`node test/browser-run.js`): runs `startNesting` in headless Chromium (`chromium-browser`),
   with real module workers, and checks the layout it gives.
 

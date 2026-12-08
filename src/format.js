@@ -338,20 +338,23 @@ export function angleAllowed(part, angle) {
   });
 }
 
-/** The text of Sheet layout's export, or its parsed JSON. Gives { data } or { error }. */
+/** The text of an export (Nest's External tab or Sheet layout), or its parsed JSON. Gives { data } or { error }. */
 export function parseExport(text) {
   let d = text;
   if (typeof text === "string") {
     try {
       d = JSON.parse(text);
     } catch {
-      return { error: "This is not the export of a Sheet layout feature." };
+      return { error: "This is not an export from Nest or Sheet layout. Copy all of the export and paste it again." };
     }
   }
-  if (!d || typeof d !== "object" || Array.isArray(d)) return { error: "This is not the export of a Sheet layout feature." };
+  if (!d || typeof d !== "object" || Array.isArray(d)) return { error: "This is not an export from Nest or Sheet layout." };
+  if (d.format === "nest-layout 2") {
+    return { error: `This export is from an older Nest ("nest-layout 2"). Update Nest in your document and export again.` };
+  }
   if (d.format !== FORMAT) {
     return { error: `This reads "${FORMAT}", and this export is ` +
-      (d.format === undefined ? "not from Sheet layout." : `"${String(d.format)}". Update the tool or the feature.`) };
+      (d.format === undefined ? "not from Nest or Sheet layout." : `"${String(d.format)}". Update the tool or the feature.`) };
   }
   if (d.units !== "mm") return { error: "The units must be mm." };
   const st = d.settings, s = st && st.sheet;

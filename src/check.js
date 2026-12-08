@@ -55,19 +55,27 @@ export function onArc(arc, a) {
 }
 const at = (arc, a) => ({ x: arc.c.x + arc.r * Math.cos(a), y: arc.c.y + arc.r * Math.sin(a) });
 
-export function box(loop) {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  const add = (p) => {
-    if (p.x < x0) x0 = p.x;
-    if (p.y < y0) y0 = p.y;
-    if (p.x > x1) x1 = p.x;
-    if (p.y > y1) y1 = p.y;
-  };
-  for (const piece of pieces(loop)) {
-    add(piece.p);
-    if (piece.c) for (const a of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) if (onArc(piece, a)) add(at(piece, a));
+function pieceBox(piece) {
+  const b = { x0: Math.min(piece.p.x, piece.q.x), y0: Math.min(piece.p.y, piece.q.y),
+    x1: Math.max(piece.p.x, piece.q.x), y1: Math.max(piece.p.y, piece.q.y) };
+  if (piece.c) {
+    for (const a of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+      if (!onArc(piece, a)) continue;
+      const p = at(piece, a);
+      b.x0 = Math.min(b.x0, p.x); b.y0 = Math.min(b.y0, p.y); b.x1 = Math.max(b.x1, p.x); b.y1 = Math.max(b.y1, p.y);
+    }
   }
-  return { x0, y0, x1, y1 };
+  return b;
+}
+function joinBoxes(list) {
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (const o of list) {
+    b.x0 = Math.min(b.x0, o.x0); b.y0 = Math.min(b.y0, o.y0); b.x1 = Math.max(b.x1, o.x1); b.y1 = Math.max(b.y1, o.y1);
+  }
+  return b;
+}
+export function box(loop) {
+  return joinBoxes(pieces(loop).map(pieceBox));
 }
 
 function pointSeg(p, a, b) {
@@ -172,13 +180,64 @@ function inside(pt, loop) {
   return yes;
 }
 
-/** The smallest distance between two placed parts ({outline, holes}), 0 if they overlap. One may lie in a hole of the other. */
-export function gap(A, B) {
+/**
+ * The smallest distance between two placed parts ({outline, holes}) by comparing every piece with every piece, 0 if they
+ * overlap. Slow; gap() gives the same answer. Kept for tests.
+ */
+export function gapEveryPiece(A, B) {
   let best = Infinity;
   const pa = [A.outline, ...A.holes].flatMap(pieces), pb = [B.outline, ...B.holes].flatMap(pieces);
   for (const a of pa) for (const b of pb) best = Math.min(best, pieceGap(a, b));
   const within = (P, Q) => inside(P.outline[0], Q.outline) && !Q.holes.some((h) => inside(P.outline[0], h));
   if (within(A, B) || within(B, A)) return 0;
+  return best;
+}
+
+// A loop's pieces with their boxes. Worked out once per placed part (kept on it as `prep`).
+function prepLoop(loop) {
+  const list = pieces(loop);
+  for (const piece of list) piece.box = pieceBox(piece);
+  return { loop, pieces: list, box: joinBoxes(list.map((piece) => piece.box)) };
+}
+function prep(item) {
+  if (!item.prep) Object.defineProperty(item, "prep", { value: { outline: prepLoop(item.outline), holes: item.holes.map(prepLoop) } });
+  return item.prep;
+}
+const boxGap = (a, b) => Math.hypot(Math.max(0, a.x0 - b.x1, b.x0 - a.x1), Math.max(0, a.y0 - b.y1, b.y0 - a.y1));
+const boxesMeet = (a, b) => a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1;
+const boxHas = (b, p) => p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1;
+
+// The smallest distance between two loops, or `best` when they are not closer than that. Pieces whose boxes are at
+// least `best` apart are skipped: they cannot be closer.
+function loopsGap(A, B, best) {
+  if (boxGap(A.box, B.box) >= best) return best;
+  for (const a of A.pieces) {
+    if (boxGap(a.box, B.box) >= best) continue;
+    for (const b of B.pieces) {
+      if (boxGap(a.box, b.box) >= best) continue;
+      best = Math.min(best, pieceGap(a, b));
+      if (best === 0) return 0;
+    }
+  }
+  return best;
+}
+
+/**
+ * The smallest distance between two placed parts ({outline, holes}), 0 if they overlap. One may lie in a hole of the
+ * other. A hole only matters for a part that lies in it or crosses its edge, so their boxes meet: for a part outside
+ * the other's outline, the outline is always nearer than any of its holes, and two holes are never nearer than the
+ * outlines around them. So most holes (all the small ones) are skipped, with the same answer as gapEveryPiece().
+ */
+export function gap(A, B) {
+  const pa = prep(A), pb = prep(B);
+  let best = loopsGap(pa.outline, pb.outline, Infinity);
+  if (best === 0) return 0;
+  for (const h of pa.holes) if (boxesMeet(h.box, pb.outline.box)) best = loopsGap(h, pb.outline, best);
+  for (const h of pb.holes) if (boxesMeet(h.box, pa.outline.box)) best = loopsGap(pa.outline, h, best);
+  if (best === 0) return 0;
+  const inLoop = (pt, L) => boxHas(L.box, pt) && inside(pt, L.loop);
+  const within = (P, Q) => inLoop(P.outline.loop[0], Q.outline) && !Q.holes.some((h) => inLoop(P.outline.loop[0], h));
+  if (within(pa, pb) || within(pb, pa)) return 0;
   return best;
 }
 
@@ -215,7 +274,7 @@ export function checkLayout(data, layout, minGap) {
     problems.push("The layout was made for another sheet or distance.");
   }
   if (JSON.stringify(layout).length > MAX_LAYOUT_TEXT) {
-    problems.push(`The layout is longer than Sheet layout takes (${MAX_LAYOUT_TEXT} characters).`);
+    problems.push(`The layout is longer than Nest and Sheet layout take (${MAX_LAYOUT_TEXT} characters).`);
   }
   for (const pl of placements) {
     const part = pl && byId.get(pl.id);
@@ -243,8 +302,9 @@ export function checkLayout(data, layout, minGap) {
     const outline = place(loops.outline, angle, pl.x, pl.y, flip, part.w);
     const item = {
       id: part.id, copy, sheet, angle, flip, x: pl.x, y: pl.y, outline,
-      holes: loops.holes.map((h) => place(h, angle, pl.x, pl.y, flip, part.w)), box: box(outline),
+      holes: loops.holes.map((h) => place(h, angle, pl.x, pl.y, flip, part.w)),
     };
+    item.box = prep(item).outline.box;
     const b = item.box;
     if (b.x0 < m - TOL || b.y0 < m - TOL || b.x1 > W - m + TOL || b.y1 > H - m + TOL) {
       problems.push(`${label} copy ${copy}: it is closer than ${m} mm to the sheet edge.`);

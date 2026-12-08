@@ -86,7 +86,8 @@ test("bad exports say what is wrong", () => {
   bad({ ...w, up: "maybe" }, /"up"/);
   bad({ ...w, check: undefined }, /no check/);
   bad({ ...w, outline: [0, 0, { degree: 3, knots: [0, 1], points: [0, 0, 1, 1] }, 120, 40, 0, 0, 90, 0] }, /neither a number nor a B-spline/);
-  assert.match(parseExport('{"format":"nest-layout 2"}').error, /nest-layout 3/);
+  assert.match(parseExport('{"format":"nest-layout 1"}').error, /nest-layout 3/);
+  assert.match(parseExport('{"format":"nest-layout 2"}').error, /export again/);
   assert.ok(parseExport("hello").error);
 });
 

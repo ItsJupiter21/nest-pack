@@ -69,6 +69,8 @@ export interface CheckResult { problems: string[]; placed: PlacedPart[]; missing
 export function checkLayout(data: ExportData, layout: Layout | Placement[], minGap?: number): CheckResult;
 export function place(loop: Point[], angle: number, x: number, y: number, flip?: boolean, w?: number): Point[];
 export function gap(a: { outline: Point[]; holes: Point[][] }, b: { outline: Point[]; holes: Point[][] }): number;
+/** The same as gap(), by comparing every piece with every piece: slow, for tests. */
+export function gapEveryPiece(a: { outline: Point[]; holes: Point[][] }, b: { outline: Point[]; holes: Point[][] }): number;
 export function area(loop: Point[]): number;
 export function box(loop: Point[]): { x0: number; y0: number; x1: number; y1: number };
 export function svg(data: ExportData, placed: PlacedPart[], sheets: number): string;
