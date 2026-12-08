@@ -1,0 +1,103 @@
+// Types for nest-pack's ES modules (index.js).
+
+export type Spline = { degree: number; knots: number[]; points: number[]; weights?: number[]; periodic?: boolean };
+/** Flat x, y, edge triples: edge 0 (straight), a bulge (arc), or a B-spline. */
+export type Loop = (number | Spline)[];
+
+export interface Sheet { width: number; height: number; margin: number }
+export interface Settings { sheet: Sheet; distance: number; grain?: string; [key: string]: unknown }
+export interface Part {
+    id: string;
+    copies: number;
+    w: number;
+    h: number;
+    t?: number;
+    up: "fixed" | "any";
+    angles?: number[];
+    check: string;
+    outline: Loop;
+    holes?: Loop[];
+}
+export interface ExportData { format: "nest-layout 3"; units: "mm"; settings: Settings; parts: Part[] }
+
+export interface Placement {
+    id: string;
+    copy: number;
+    sheet: number;
+    x: number;
+    y: number;
+    angle: number;
+    flip?: boolean;
+    check: string;
+}
+/** What Sheet layout's "Layout" parameter takes, as JSON. */
+export interface Layout { settings: Settings; placements: Placement[] }
+
+/** A polygon point: b is the bulge of the piece starting here (0 straight). */
+export interface Point { x: number; y: number; b: number }
+export interface Loops { outline: Point[]; holes: Point[][] }
+
+export const FORMAT: "nest-layout 3";
+export const MAX_COPIES: number;
+export const COARSE: number;
+export const DENSE: number;
+export const MAX_LAYOUT_TEXT: number;
+export const QUIET: number;
+
+export function parseExport(text: string | object): { data: ExportData; error?: undefined } | { data?: undefined; error: string };
+export function partLoops(part: Part, kind?: "coarse" | "dense"): Loops;
+export function sampleLoops(part: Part, count?: number): { outline: { x: number; y: number }[]; holes: { x: number; y: number }[][] };
+export function mirrorLoop(loop: Point[], w: number): Point[];
+export function loopPolygon(loop: Loop, options?: { tol?: number; keepArcs?: boolean; hole?: boolean }): Point[];
+export function splineAt(spline: Spline, u: number): { x: number; y: number };
+export function allowedAngles(part: Part): number[];
+export function angleAllowed(part: Part, angle: number): boolean;
+
+export interface PlacedPart {
+    id: string;
+    copy: number;
+    sheet: number;
+    angle: number;
+    flip: boolean;
+    x: number;
+    y: number;
+    outline: Point[];
+    holes: Point[][];
+    box: { x0: number; y0: number; x1: number; y1: number };
+}
+export interface CheckResult { problems: string[]; placed: PlacedPart[]; missing: { id: string; count: number }[] }
+export function checkLayout(data: ExportData, layout: Layout | Placement[], minGap?: number): CheckResult;
+export function place(loop: Point[], angle: number, x: number, y: number, flip?: boolean, w?: number): Point[];
+export function gap(a: { outline: Point[]; holes: Point[][] }, b: { outline: Point[]; holes: Point[][] }): number;
+export function area(loop: Point[]): number;
+export function box(loop: Point[]): { x0: number; y0: number; x1: number; y1: number };
+export function svg(data: ExportData, placed: PlacedPart[], sheets: number): string;
+
+export interface Best { layout: Layout; sheets: number; tries: number; tooBig: string[] }
+export interface Progress { tries: number; rejected: number }
+export function pack(
+    data: ExportData,
+    options?: {
+        onBest?: (best: Best) => void;
+        onProgress?: (progress: Progress) => void;
+        quietMs?: number;
+        maxTries?: number;
+        shouldStop?: () => boolean;
+        nfp?: (a: { x: number; y: number }[], b: { x: number; y: number }[]) => Promise<{ x: number; y: number }[][] | null>;
+    }
+): Promise<{ best: { fitness: number; layout: Layout; sheets: number } | null; tries: number; tooBig: string[]; none: boolean }>;
+
+export interface NestResult {
+    layout: Layout | null;
+    sheets: number;
+    tooBig: string[];
+    tries: number;
+    /** stop() ended it. */
+    stopped: boolean;
+    /** No part fits on the sheet. */
+    none: boolean;
+}
+export function startNesting(
+    data: ExportData,
+    options?: { onBest?: (best: Best) => void; onProgress?: (progress: Progress) => void; quietMs?: number; helpers?: number }
+): { done: Promise<NestResult>; stop(): void };

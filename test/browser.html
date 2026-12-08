@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>nest-pack in workers</title>
+<script type="module">
+  import { parseExport, startNesting, checkLayout } from "../src/index.js";
+  import { exportOf, wavePart, rationalDisc, lPart } from "./parts.js";
+  const { data, error } = parseExport(JSON.stringify(exportOf([wavePart(), rationalDisc(), lPart()])));
+  if (error) window.result = { error };
+  else {
+    let bests = 0;
+    const run = startNesting(data, { quietMs: 3000, helpers: 3, onBest: () => bests++ });
+    run.done.then((r) => {
+      const check = r.layout ? checkLayout(data, r.layout) : null;
+      window.result = { bests, tries: r.tries, sheets: r.sheets, problems: check && check.problems, missing: check && check.missing,
+        flips: r.layout ? r.layout.placements.filter((p) => p.flip).length : 0 };
+    }, (e) => { window.result = { error: String(e) }; });
+  }
+</script>

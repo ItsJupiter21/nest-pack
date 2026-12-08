@@ -1,0 +1,1 @@
+{"format":"nest-layout 3","units":"mm","settings":{"sheet":{"width":1000,"height":600,"margin":10},"distance":10,"grain":"width"},"parts":[{"id":"Teardrop plate","copies":2,"w":120,"h":80,"t":6,"up":"any","check":"120000,80000,901674","outline":[120,80,0,0,80,0,0,0,0,120,0,0],"holes":[[50,40,0,70.807,47.713,-2.747477,70.807,32.287,0]]}]}
