@@ -5,7 +5,7 @@ import(path : "cfdbcb74b4635e582b1bc6fe", version : "9a67c8768c43e797b40f8ff7");
 import(path : "fa137f22fde09fba9b9e6cf2", version : "947a9228080a6a7fdb9c5df7"); // nestRects.fs
 import(path : "d0e47ce81be9f6992aaacb51", version : "dfa4e073c36ccf01845bcfb1"); // nestOutline.fs
 import(path : "6819ff45e89650a7245fb620", version : "f41689e82e5ca05b840439ca"); // nestPack.fs
-import(path : "cc919496b674304a85e9a0a4", version : "27a81b4f26db6c01fbbfee68"); // nestExternal.fs
+import(path : "cc919496b674304a85e9a0a4", version : "0abb99ae8380767623c3aa23"); // nestExternal.fs
 
 // Nest: the dialog's shared parameters and the Nest button.
 

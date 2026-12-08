@@ -3,7 +3,7 @@ FeatureScript 3132;
 import(path : "onshape/std/common.fs", version : "3132.0");
 export import(path : "cfdbcb74b4635e582b1bc6fe", version : "9a67c8768c43e797b40f8ff7"); // nestCommon.fs
 import(path : "0e202c45ef96bed868390e43", version : "951d0b937959498e71e13340"); // nestPlace.fs
-import(path : "cc919496b674304a85e9a0a4", version : "27a81b4f26db6c01fbbfee68"); // nestExternal.fs
+import(path : "cc919496b674304a85e9a0a4", version : "0abb99ae8380767623c3aa23"); // nestExternal.fs
 
 // Sheet layout: Nest's External tab on its own, for layout tools that work through Onshape's API. On every rebuild it
 // writes the parts and the settings (format "nest-layout 3", README.md) into an attribute on the parts, and applies the
@@ -44,7 +44,7 @@ export const sheetLayout = defineFeature(function(context is Context, id is Id, 
             var placed = undefined;
             try
             {
-                placed = nestLayoutPlacements(context, definition, nestParseLayout(definition.layout), parts, ids, exported.checks);
+                placed = nestLayoutPlacements(context, definition, nestParseLayout(definition.layout), parts, ids, exported.areas);
             }
             catch (error)
             {
@@ -69,6 +69,9 @@ export const sheetLayout = defineFeature(function(context is Context, id is Id, 
             setAttribute(context, { "entities" : parts[i].body, "name" : SHEET_LAYOUT_ATTRIBUTE,
                         "attribute" : i == 0 ? { "feature" : id[0], "id" : ids[i], "export" : exported.text } : { "feature" : id[0], "id" : ids[i] } });
         if (problem != "")
-            reportFeatureWarning(context, id, problem);
+        {
+            const placing = getFeatureWarning(context, id);
+            reportFeatureWarning(context, id, problem ~ (placing is string && placing != "" ? " " ~ placing : ""));
+        }
     }, { "pick" : NestPick.PICK, "thickness" : 6 * millimeter, "leaveOut" : qNothing(), "items" : [], "margin" : 10 * millimeter, "distance" : 7 * millimeter,
          "grain" : NestGrain.WIDTH, "corner" : qNothing(), "outlines" : true, "stock" : false, "layout" : "" });

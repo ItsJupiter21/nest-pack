@@ -373,6 +373,25 @@ function nestCheck(flat is map, area is number) returns string
     return nestWhole(flat.w) ~ "," ~ nestWhole(flat.h) ~ "," ~ nestWhole(area);
 }
 
+// True when a part's box (micrometres) and footprint (hundredths of mm2) are what they were, within rounding: moving or
+// turning the source part upstream must not count as a change. An area of 0 or undefined is not compared.
+function nestSameSize(w, h, area, flat is map, now is number) returns boolean
+{
+    return w is number && h is number && abs(w - flat.w) <= NEST_TOLERANCE && abs(h - flat.h) <= NEST_TOLERANCE &&
+        (area == undefined || area == 0 || abs(area - now) <= max(2, area * 1e-6));
+}
+
+// A check from a layout ("w,h,area"), as numbers, or undefined.
+function nestReadCheck(check)
+{
+    if (!(check is string))
+        return undefined;
+    const found = match(check, "(-?[0-9]+),(-?[0-9]+),(-?[0-9]+)");
+    if (!found.hasMatch)
+        return undefined;
+    return mapArray([1, 2, 3], function(k) { return stringToNumber(found.captures[k]); });
+}
+
 /**
  * The parts and the settings as JSON for a layout tool, format "nest-layout 3" (README.md): { text, checks, areas }.
  * parts: { item, body, flat, lock } each, as from nestParts; ids: what each is called. Settings go out as set: the tool
@@ -517,10 +536,10 @@ function nestOtherSettings(definition is map, settings) returns boolean
 
 /**
  * A parsed layout (nestParseLayout) as placements for nestPlace: { placements, changed, otherSettings }. ids: what each
- * part is called. checks: each part's check as exported now, or undefined to skip the check; a placement whose
- * "check" differs is left out and its id listed in "changed". Throws for a layout that cannot be read.
+ * part is called. areas: each part's footprint now, or undefined to skip the checks; a placement whose "check" is
+ * missing or differs (nestSameSize) is left out and its id listed in "changed". Throws for a layout that cannot be read.
  */
-export function nestLayoutPlacements(context is Context, definition is map, layout is map, parts is array, ids is array, checks) returns map
+export function nestLayoutPlacements(context is Context, definition is map, layout is map, parts is array, ids is array, areas) returns map
 {
     var index = {};
     for (var i = 0; i < size(parts); i += 1)
@@ -550,7 +569,8 @@ export function nestLayoutPlacements(context is Context, definition is map, layo
         if (used[e.id ~ "/" ~ copy] == true)
             throw regenError("The layout places copy " ~ copy ~ " of \"" ~ e.id ~ "\" twice.", ["layout"]);
         used[e.id ~ "/" ~ copy] = true;
-        if (checks != undefined && e.check != checks[i])
+        const before = nestReadCheck(e.check);
+        if (areas != undefined && (before == undefined || !nestSameSize(before[0], before[1], before[2], part.flat, areas[i])))
         {
             if (!isIn(e.id, changed))
                 changed = append(changed, e.id);
@@ -603,9 +623,8 @@ export function nestReadLayout(context is Context, definition is map, parts is a
     for (var i = 0; i < size(parts); i += 1)
     {
         const before = exported[i];
-        if (before == undefined || abs(before.exportedW - parts[i].flat.w) > NEST_TOLERANCE || abs(before.exportedH - parts[i].flat.h) > NEST_TOLERANCE ||
-            (before.exportedArea != undefined && before.exportedArea != 0 &&
-                abs(before.exportedArea - nestFootprint(context, parts[i].body, parts[i].flat)) > max(2, before.exportedArea * 1e-6)))
+        if (before == undefined || !nestSameSize(before.exportedW, before.exportedH, before.exportedArea, parts[i].flat,
+                    before.exportedArea == undefined || before.exportedArea == 0 ? 0 : nestFootprint(context, parts[i].body, parts[i].flat)))
         {
             changed = append(changed, parts[i].body);
             if (ids[i] != undefined)

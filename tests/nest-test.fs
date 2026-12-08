@@ -1185,6 +1185,16 @@ export function sheet()
         shown = c;
     }
     {
+        // The side plate turned and moved in its own place after the export: rounding is not a change.
+        const c = newContext();
+        var s = scene(c);
+        opTransform(c, newId() + "turn", { "bodies" : s.t[0], "transform" : transform(vector(13, -7, 3) * MM) *
+                        rotationAround(line(vector(0, 0, 0) * MM, vector(0, 0, 1)), 37 * degree) });
+        s.d.layout = "{\"placements\":[" ~ at("1", 0, 20, 100, checks["1"]) ~ "]}";
+        const warning = runSheet(c, newId() + "s", s.d);
+        check(!match(warning, ".*[Cc]hanged.*").hasMatch, "sheet layout: a part turned and moved upstream still matches its check (" ~ warning ~ ")");
+    }
+    {
         const c = newContext();
         var s = scene(c);
         s.d.layout = "{\"placements\":[" ~ at("2", 0, 700, 100, "1,2,3") ~ "," ~ at("1", 0, 20, 100, checks["1"]) ~ "]}";
@@ -1304,9 +1314,6 @@ export function splines()
     var through = [];
     for (var k = 0; k <= 400; k += 1)
         through = append(through, splineAt(spline, k / 400));
-    var near = 0;
-    for (var q in through)
-        near = max(near, 0);
     const length = function(points) { var l = 0; for (var k = 1; k < size(points); k += 1) l += sqrt((points[k][0] - points[k - 1][0]) ^ 2 + (points[k][1] - points[k - 1][1]) ^ 2); return l; };
     const edges = evaluateQuery(c, qGeometry(qOwnedByBody(body, EntityType.EDGE), GeometryType.OTHER_CURVE));
     var lengths = [];
