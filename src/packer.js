@@ -14,10 +14,9 @@ import { checkLayout } from "./check.js";
 
 const EXTRA = 0.005;                  // mm more than half the distance, for rounding positions to 0.001 mm
 export const QUIET = 60000;           // ms without a better layout before it stops by itself
-export const SETTLE = 10000;          // ms without a better order from the search before the best one is placed finer
-// mm: how far the outlines may lie outside the parts. The search runs at the first; each better layout it finds is
-// placed again at the others in turn, in the background. Every one holds the whole part, so every layout is valid.
-export const LEVELS = [2, 0.5, COARSE];
+// mm: how far the outlines may lie outside the parts. The search runs at the first; when it stops by itself, its best
+// order is placed again at the others in turn. Every one holds the whole part, so every layout is valid.
+export const LEVELS = [2, 0.5];
 
 const norm = (a) => ((a % 360) + 360) % 360;
 const round3 = (v) => +v.toFixed(3);
@@ -30,7 +29,7 @@ const round3 = (v) => +v.toFixed(3);
  * tooBig, none }.
  */
 export async function pack(data, options = {}) {
-  const { onBest = () => {}, onProgress = () => {}, quietMs = QUIET, settleMs = SETTLE, maxTries = Infinity, shouldStop = () => false } = options;
+  const { onBest = () => {}, onProgress = () => {}, quietMs = QUIET, maxTries = Infinity, shouldStop = () => false } = options;
   const levels = options.levels ?? (options.tolerance !== undefined ? [options.tolerance] : LEVELS);
   const work = options.nfp || ((A, B) => Promise.resolve(outerNfp(A, B)));
   const config = { clipperScale: SCALE, populationSize: 10, mutationRate: 10, rotations: 4 };
@@ -207,7 +206,7 @@ export async function pack(data, options = {}) {
   let population = [{ placement: items, pose: items.map(randomPose) }];
   while (population.length < config.populationSize) population.push(mutate(population[0]));
 
-  let best = null, tries = 0, rejected = 0, last = Date.now(), searchBest = null;
+  let best = null, tries = 0, rejected = 0, last = Date.now(), searchBest = null, searchBestOrder = null;
   // A layout better than the best so far, checked, is passed on. Gives false only when it failed the check.
   function offer(result, level) {
     if (!result || (best && result.fitness >= best.fitness)) return true;
@@ -224,17 +223,6 @@ export async function pack(data, options = {}) {
     onBest({ layout: out, sheets: best.sheets, tries, tooBig, tolerance: levels[level] });
     return true;
   }
-  // The finer levels: once the search has found no better order for `settleMs`, its best order is placed again at each
-  // finer level in turn, while the search goes on. One order at a time; placing an order finer takes minutes on a big
-  // job, so doing it for every better order would only place orders the search has already beaten.
-  let candidate = null, improvedAt = 0, refining = null;
-  function refine(one) {
-    refining = (async () => {
-      for (let level = 1; level < levels.length; level++) offer(await evaluate(one, level), level);
-      refining = null;
-    })();
-  }
-  const settled = () => candidate && !refining && Date.now() - improvedAt >= settleMs;
   for (;;) {
     let one = population.find((p) => p.fitness === undefined);
     if (!one) {
@@ -244,19 +232,19 @@ export async function pack(data, options = {}) {
     const result = await evaluate(one, 0);
     tries++;
     one.fitness = result ? result.fitness : Infinity;
-    // The search compares orders at its own level; any of them better than the best so far is worth placing finer.
+    // The search compares orders at its own level.
     if (result && (!searchBest || result.fitness < searchBest)) {
       searchBest = result.fitness;
-      if (!offer(result, 0)) one.fitness = Infinity;
-      else if (levels.length > 1) { candidate = one; improvedAt = Date.now(); }
+      if (offer(result, 0)) searchBestOrder = one;
+      else one.fitness = Infinity;
     }
-    if (settled()) { refine(candidate); candidate = null; }
     onProgress({ tries, rejected });
     if (Date.now() - last > quietMs || tries >= maxTries || shouldStop()) {
-      // Stopping by itself: the best order gets placed finer first, if it has not been.
-      while (!shouldStop() && (refining || candidate)) {
-        if (refining) await refining;
-        else { refine(candidate); candidate = null; }
+      // Stopping by itself: the search's best order is placed again at each finer level, and kept where it is better.
+      // Placing parts one by one with finer outlines moves them a little rather than packing them tighter, so this is
+      // done once, at the end, and not while the search runs.
+      for (let level = 1; level < levels.length && searchBestOrder && !shouldStop(); level++) {
+        offer(await evaluate(searchBestOrder, level), level);
       }
       return { best, tries, tooBig, none: false };
     }

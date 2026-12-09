@@ -30,15 +30,14 @@ page always runs this version of nest-pack.
   pieces are lines touching it (their corners lie outside it); where it bulges in, they are chords (outside the
   material). With the material always on the left of a loop, this rule covers holes too. No point is more than the
   tolerance from the curve.
-  - The packer uses three tolerances (`LEVELS`: 2, 0.5 and 0.1 mm, all straight); `dense` (1 µm) is what the checker
-    uses, and keeps arcs exact.
+  - The packer uses two tolerances (`LEVELS`: 2 and 0.5 mm, all straight; `coarse` is 0.1 mm); `dense` (1 µm) is what
+    the checker uses, and keeps arcs exact.
 - **Coarse to fine**: the search runs at 2 mm, where a no-fit polygon is about 8 times quicker than at 0.1 mm (on a
-  robot's plates: 82 against 626 ms) for the same layouts. Once the search has found no better order for `settleMs`
-  (`SETTLE`, 10 s), its best order is placed again at 0.5 and then 0.1 mm while the search goes on, closing the last
-  millimetres; before stopping by itself it does so for the final best order too. On a big job that takes minutes,
-  so placing every better order would only place orders the search has already beaten. With 3 helpers or more, a
-  third of them are kept for the finer placing while it runs, and help the search otherwise. Every level holds the whole part,
-  so every layout from any level is valid; `onBest` says which level a layout came from (`tolerance`).
+  robot's plates: 82 against 626 ms) for the same layouts. When it stops by itself, its best order is placed once more
+  at 0.5 mm and kept if that is better. Placing parts one by one with finer outlines moves them a little rather than
+  packing them tighter (on a 53-part job: no better at 0.5 or 0.1 mm), so the finer step is not run during the search.
+  Every level holds the whole part, so every layout from any level is valid; `onBest` says which level a layout came
+  from (`tolerance`).
 - **Packing** (`packer.js`): each part grows by half the distance plus 5 µm (Clipper offset, mitred), then SVGnest
   packs. A part with `up: "any"` may be turned over: it is mirrored (x → w − x) before turning, and the layout says
   `"flip": true`. Only the part's `angles` are used when it has them (grain), else 0, 90, 180 and 270 degrees.
@@ -65,7 +64,7 @@ const run = startNesting(data, { onBest: ({ layout, sheets }) => show(layout), q
 - `startNesting(data, { onBest, onProgress, quietMs, helpers })`: the page's entry point. Starts one module worker for
   the genetic algorithm and `helpers` (default: cores − 1) for no-fit polygons, joined by MessagePorts, so
   no worker starts another. It stops by itself after `quietMs` (default 60 s) without a better layout.
-- `pack(data, { onBest, onProgress, quietMs, settleMs, maxTries, shouldStop, nfp, levels, tolerance })`: the same without workers
+- `pack(data, { onBest, onProgress, quietMs, maxTries, shouldStop, nfp, levels, tolerance })`: the same without workers
   (Node, tests). `levels` replaces `LEVELS`; `tolerance` packs at that one level only.
 - `checkLayout(data, layout, minGap?)` → `{ problems, placed, missing }`; `svg(data, placed, sheets)` draws it.
 

@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { pack } from "../src/packer.js";
 import { checkLayout } from "../src/check.js";
+import { outerNfp } from "../src/shapes.js";
 import { cornerPart, exportOf, fixture, fromV2, lPart, pacPart, parsed, rationalDisc, wavePart } from "./helpers.js";
 
 async function run(data, maxTries = 40) {
@@ -44,28 +45,33 @@ test("a part bigger than the sheet is reported, not placed", async () => {
   assert.deepEqual(result.tooBig, ["Humps"]);
 });
 
-test("coarse search, finer placing: layouts come from the finer levels too, and all pass the check", async () => {
+test("coarse search; the best order is placed finer once, when it stops by itself", async () => {
   const data = parsed(fromV2(fixture("sample-export.json")));
-  const bests = [];
-  const result = await pack(data, { maxTries: 20, levels: [2, 0.5, 0.1], onBest: (b) => bests.push(b) });
+  const bests = [], levelsAsked = [];
+  let tries = 0;
+  const result = await pack(data, {
+    maxTries: 20, levels: [2, 0.5, 0.1],
+    nfp: (A, B, level = 0) => { levelsAsked.push({ level, tries }); return Promise.resolve(outerNfp(A, B)); },
+    onProgress: (p) => { tries = p.tries; },
+    onBest: (b) => bests.push(b),
+  });
   assert.ok(result.best);
   for (const b of bests) assert.deepEqual(checkLayout(data, b.layout).problems, []);
   assert.ok(bests.some((b) => b.tolerance === 2), "a coarse layout");
-  assert.ok(bests.some((b) => b.tolerance < 2), "a finer one");
+  assert.ok(levelsAsked.some((x) => x.level === 2), "placed at the finest level");
+  assert.ok(levelsAsked.every((x) => x.level === 0 || x.tries === 20), "finer only after the search");
   assert.deepEqual(checkLayout(data, result.best.layout).missing, []);
 });
 
-test("finer placing waits for the search to settle, and is done before stopping", async () => {
+test("stopped from outside: no finer placing", async () => {
   const data = parsed(fromV2(fixture("sample-export.json")));
-  const seen = [];
-  let tries = 0;
+  const levelsAsked = new Set();
+  let n = 0;
   await pack(data, {
-    maxTries: 20, settleMs: 1e9, levels: [2, 0.5],
-    onProgress: (p) => { tries = p.tries; },
-    onBest: (b) => seen.push({ tolerance: b.tolerance, tries }),
+    shouldStop: () => ++n > 5,
+    nfp: (A, B, level = 0) => { levelsAsked.add(level); return Promise.resolve(outerNfp(A, B)); },
   });
-  assert.ok(seen.every((b) => b.tolerance === 2 || b.tries >= 20), "nothing finer before the search stopped");
-  assert.ok(seen.some((b) => b.tolerance === 0.5), "the best order placed finer at the end");
+  assert.deepEqual([...levelsAsked], [0]);
 });
 
 test("one level: tolerance alone", async () => {
