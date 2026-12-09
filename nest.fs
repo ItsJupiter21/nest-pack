@@ -28,7 +28,7 @@ annotation { "Feature Type Name" : "Nest", "Icon" : nestIcon::BLOB_DATA, "Descri
         "Feature Type Description" : "Lays flat parts on sheets for cutting. Pick parts, set the sheet and press <b>Nest</b>. " ~
         "The layout stays as it is until Nest is pressed again, so rebuilding does not disturb CAM. " ~
         "On the <b>External</b> tab, <b>Export</b> the parts to another layout tool and paste its layout back. " ~
-        "A layout tool made for it: https://itsjupiter21.github.io/4481-cnc-web/#nest",
+        "A layout tool made for it: https://itsjupiter21.github.io/nest-pack/",
         "Editing Logic Function" : "nestEditLogic" }
 export const nest = defineFeature(function(context is Context, id is Id, definition is map)
     precondition

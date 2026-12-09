@@ -908,9 +908,9 @@ export function external()
     println("exported " ~ length(d.forTool) ~ " characters");
     const sent = parseJson(d.forTool);
     {
-        const prefix = "https://itsjupiter21.github.io/4481-cnc-web/#nest=";
+        const prefix = "https://itsjupiter21.github.io/nest-pack/#nest=";
         const carried = length(d.toolLink) > length(prefix) ? replace(replace(replace(replace(d.toolLink, "^.*#nest=", ""), "%20", " "), "%23", "#"), "%25", "%") : "";
-        check(match(d.toolLink, "https://itsjupiter21\\.github\\.io/4481-cnc-web/#nest=.*").hasMatch && carried == d.forTool && !match(d.toolLink, ".* .*").hasMatch,
+        check(match(d.toolLink, "https://itsjupiter21\\.github\\.io/nest-pack/#nest=.*").hasMatch && carried == d.forTool && !match(d.toolLink, ".* .*").hasMatch,
             "export: the Link carries the exported parts after #nest=");
     }
     check(sent.format == "nest-layout 3" && sent.settings.sheet.width == 1000 && sent.settings.sheet.margin == 10 && size(sent.parts) == 3, "export: sheet and parts");
