@@ -1,8 +1,8 @@
 FeatureScript 3132;
 // SPDX-License-Identifier: MIT
 import(path : "onshape/std/common.fs", version : "3132.0");
-import(path : "cfdbcb74b4635e582b1bc6fe", version : "9a67c8768c43e797b40f8ff7"); // nestCommon.fs
-import(path : "d0e47ce81be9f6992aaacb51", version : "dfa4e073c36ccf01845bcfb1"); // nestOutline.fs
+import(path : "cfdbcb74b4635e582b1bc6fe", version : "5b2abe32b9b9f50bff812e79"); // nestCommon.fs
+import(path : "d0e47ce81be9f6992aaacb51", version : "da2ead031f8099d29371f275"); // nestOutline.fs
 
 // Nest: packing parts by their outlines, sheet by sheet.
 

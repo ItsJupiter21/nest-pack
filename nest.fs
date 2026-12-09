@@ -3,13 +3,13 @@ FeatureScript 3132;
 import(path : "onshape/std/common.fs", version : "3132.0");
 nestIcon::import(path : "ae7bfaa7897927c11c2718a1", version : "17173920837879d38d4ef63a");     // doc/icon.svg
 nestPicture::import(path : "c91254110138a48d58874231", version : "280a2209317c37ea969f8178");  // doc/description.png
-export import(path : "cfdbcb74b4635e582b1bc6fe", version : "9a67c8768c43e797b40f8ff7"); // nestCommon.fs
+export import(path : "cfdbcb74b4635e582b1bc6fe", version : "5b2abe32b9b9f50bff812e79"); // nestCommon.fs
 export import(path : "fa137f22fde09fba9b9e6cf2", version : "947a9228080a6a7fdb9c5df7"); // nestRects.fs
-export import(path : "d0e47ce81be9f6992aaacb51", version : "dfa4e073c36ccf01845bcfb1"); // nestOutline.fs
-export import(path : "6819ff45e89650a7245fb620", version : "f41689e82e5ca05b840439ca"); // nestPack.fs
-export import(path : "74f37d3f3a4304cbc8cd3003", version : "7091b440239386a10144c36a"); // nestUi.fs
-export import(path : "0e202c45ef96bed868390e43", version : "951d0b937959498e71e13340"); // nestPlace.fs
-export import(path : "cc919496b674304a85e9a0a4", version : "00fd80c71bf0b52e58394a76"); // nestExternal.fs
+export import(path : "d0e47ce81be9f6992aaacb51", version : "da2ead031f8099d29371f275"); // nestOutline.fs
+export import(path : "6819ff45e89650a7245fb620", version : "f9c0047ef7f8f3e6de71d124"); // nestPack.fs
+export import(path : "74f37d3f3a4304cbc8cd3003", version : "9fbae42573238b25a4386f45"); // nestUi.fs
+export import(path : "0e202c45ef96bed868390e43", version : "45aadac1a3ef50e3a4c09e72"); // nestPlace.fs
+export import(path : "cc919496b674304a85e9a0a4", version : "84d1b1ebcd1b679485617945"); // nestExternal.fs
 
 // Nest: lays picked flat parts on sheets and keeps them there. Pressing the Nest button packs the
 // parts' rectangles (editing logic) and stores the result in hidden parameters; regenerating only
