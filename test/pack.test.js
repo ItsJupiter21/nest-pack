@@ -43,3 +43,21 @@ test("a part bigger than the sheet is reported, not placed", async () => {
   const result = await pack(data, { maxTries: 5 });
   assert.deepEqual(result.tooBig, ["Humps"]);
 });
+
+test("coarse search, finer placing: layouts come from the finer levels too, and all pass the check", async () => {
+  const data = parsed(fromV2(fixture("sample-export.json")));
+  const bests = [];
+  const result = await pack(data, { maxTries: 20, levels: [2, 0.5, 0.1], onBest: (b) => bests.push(b) });
+  assert.ok(result.best);
+  for (const b of bests) assert.deepEqual(checkLayout(data, b.layout).problems, []);
+  assert.ok(bests.some((b) => b.tolerance === 2), "a coarse layout");
+  assert.ok(bests.some((b) => b.tolerance < 2), "a finer one");
+  assert.deepEqual(checkLayout(data, result.best.layout).missing, []);
+});
+
+test("one level: tolerance alone", async () => {
+  const data = parsed(exportOf([lPart({ copies: 3 })]));
+  const bests = [];
+  await pack(data, { maxTries: 5, tolerance: 0.5, onBest: (b) => bests.push(b) });
+  assert.ok(bests.length && bests.every((b) => b.tolerance === 0.5));
+});

@@ -30,7 +30,12 @@ page always runs this version of nest-pack.
   pieces are lines touching it (their corners lie outside it); where it bulges in, they are chords (outside the
   material). With the material always on the left of a loop, this rule covers holes too. No point is more than the
   tolerance from the curve.
-  - `coarse` (0.1 mm) is what the packer uses; `dense` (1 µm) is what the checker uses, and keeps arcs exact.
+  - The packer uses three tolerances (`LEVELS`: 2, 0.5 and 0.1 mm, all straight); `dense` (1 µm) is what the checker
+    uses, and keeps arcs exact.
+- **Coarse to fine**: the search runs at 2 mm, where a no-fit polygon is about 8 times quicker than at 0.1 mm (on a
+  robot's plates: 82 against 626 ms) for the same layouts. Each better order it finds is placed again at 0.5 and then
+  0.1 mm in the background while the search goes on, closing the last millimetres. Every level holds the whole part,
+  so every layout from any level is valid; `onBest` says which level a layout came from (`tolerance`).
 - **Packing** (`packer.js`): each part grows by half the distance plus 5 µm (Clipper offset, mitred), then SVGnest
   packs. A part with `up: "any"` may be turned over: it is mirrored (x → w − x) before turning, and the layout says
   `"flip": true`. Only the part's `angles` are used when it has them (grain), else 0, 90, 180 and 270 degrees.
@@ -55,9 +60,10 @@ const run = startNesting(data, { onBest: ({ layout, sheets }) => show(layout), q
 ```
 
 - `startNesting(data, { onBest, onProgress, quietMs, helpers })`: the page's entry point. Starts one module worker for
-  the genetic algorithm and `helpers` (default: cores − 1, at most 8) for no-fit polygons, joined by MessagePorts, so
+  the genetic algorithm and `helpers` (default: cores − 1) for no-fit polygons, joined by MessagePorts, so
   no worker starts another. It stops by itself after `quietMs` (default 60 s) without a better layout.
-- `pack(data, { onBest, onProgress, quietMs, maxTries, shouldStop, nfp })`: the same without workers (Node, tests).
+- `pack(data, { onBest, onProgress, quietMs, maxTries, shouldStop, nfp, levels, tolerance })`: the same without workers
+  (Node, tests). `levels` replaces `LEVELS`; `tolerance` packs at that one level only.
 - `checkLayout(data, layout, minGap?)` → `{ problems, placed, missing }`; `svg(data, placed, sheets)` draws it.
 
 For other tools that only need the geometry:
@@ -66,7 +72,7 @@ For other tools that only need the geometry:
 - `loopPolygon(loop, { tol, keepArcs, hole })` → `[{ x, y, b }]`: one exported loop (flat triples) as a polygon that
   holds the part, at most `tol` mm outside it (default 0.001). `keepArcs` keeps arcs as bulges `b`; `hole` says which way
   round it should run. Throws an Error naming what is wrong.
-- `partLoops(part, "coarse" | "dense")` → `{ outline, holes }`, both of the above for a whole part (cached);
+- `partLoops(part, "coarse" | "dense" | tolerance)` → `{ outline, holes }`, both of the above for a whole part (cached);
   `sampleLoops(part, count)` points along the true curves; `place(loop, angle, x, y, flip, w)`, `mirrorLoop`, `area`,
   `box`, `gap`, `gapEveryPiece` (the same answer, slowly, for tests).
 

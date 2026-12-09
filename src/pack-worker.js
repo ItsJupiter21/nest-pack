@@ -1,5 +1,5 @@
 // The packing worker. Gets { data, quietMs, ports } (ports: one MessagePort per helper worker, maybe none) and posts
-// { type: "best", layout, sheets, tries, tooBig }, { type: "progress", tries, rejected } and { type: "done", ... }.
+// { type: "best", layout, sheets, tries, tooBig, tolerance }, { type: "progress", tries, rejected } and { type: "done", ... }.
 // { type: "lost", helper } says a helper broke: its jobs, and every later one, are worked out here.
 import { pack } from "./packer.js";
 import { outerNfp } from "./shapes.js";

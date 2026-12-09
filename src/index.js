@@ -3,18 +3,18 @@
 
 export { FORMAT, MAX_COPIES, COARSE, DENSE, parseExport, partLoops, sampleLoops, mirrorLoop, loopPolygon, splineAt, allowedAngles, angleAllowed } from "./format.js";
 export { checkLayout, place, gap, gapEveryPiece, area, box, MAX_LAYOUT_TEXT } from "./check.js";
-export { pack, QUIET } from "./packer.js";
+export { pack, QUIET, LEVELS } from "./packer.js";
 export { svg } from "./draw.js";
 
 /**
  * Packs a parsed export in web workers: one runs the genetic algorithm, `helpers` more work out no-fit polygons
- * (default: the cores but one, at most 8). Callbacks: onBest({ layout, sheets, tries, tooBig }), onProgress({ tries,
+ * (default: the cores but one). Callbacks: onBest({ layout, sheets, tries, tooBig }), onProgress({ tries,
  * rejected }). Gives { stop(), done }: done resolves with the last best ({ layout, sheets, tooBig, tries, stopped,
  * none }) when the packing stops by itself or stop() is called, and rejects when the worker breaks.
  */
 export function startNesting(data, { onBest, onProgress, quietMs, helpers } = {}) {
   const cores = (typeof navigator !== "undefined" && navigator.hardwareConcurrency) || 4;
-  const count = helpers ?? Math.max(1, Math.min(8, cores - 1));
+  const count = helpers ?? Math.max(1, cores - 1);
   const main = new Worker(new URL("./pack-worker.js", import.meta.url), { type: "module" });
   const helperWorkers = [];
   const ports = [];

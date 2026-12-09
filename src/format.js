@@ -281,14 +281,15 @@ function partPieces(part) {
 
 /**
  * A part's polygons: { outline, holes }, loops of {x, y, b} points (b: the bulge of the piece starting there). "coarse"
- * (for packing) is all straight; "dense" (for checking) keeps arcs exact. Both hold the whole part: curves bulging out
+ * (for packing) is all straight; "dense" (for checking) keeps arcs exact; a number is "coarse" with that tolerance (mm). Both hold the whole part: curves bulging out
  * of it get points outside, curves bulging in get points on them. The outline runs counterclockwise, holes clockwise.
  */
 export function partLoops(part, kind = "dense") {
   const pieces = partPieces(part);
   const hit = cache.get(part);
   if (!hit[kind]) {
-    const tol = kind === "coarse" ? COARSE : DENSE, keep = kind !== "coarse";
+    // A number is a packing tolerance in mm: all straight, at most that far outside the part.
+    const tol = typeof kind === "number" ? kind : kind === "coarse" ? COARSE : DENSE, keep = kind === "dense";
     hit[kind] = { outline: flattenPieces(pieces.outline, tol, keep), holes: pieces.holes.map((h) => flattenPieces(h, tol, keep)) };
   }
   return hit[kind];

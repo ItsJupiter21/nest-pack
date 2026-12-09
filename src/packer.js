@@ -8,24 +8,29 @@
 
 import { GeometryUtil } from "./vendor/geometryutil.js";
 import { PlacementWorker, rotatePolygon } from "./vendor/placementworker.js";
-import { allowedAngles, partLoops } from "./format.js";
+import { allowedAngles, COARSE, partLoops } from "./format.js";
 import { grow, outerNfp, SCALE } from "./shapes.js";
 import { checkLayout } from "./check.js";
 
 const EXTRA = 0.005;                  // mm more than half the distance, for rounding positions to 0.001 mm
 export const QUIET = 60000;           // ms without a better layout before it stops by itself
+// mm: how far the outlines may lie outside the parts. The search runs at the first; each better layout it finds is
+// placed again at the others in turn, in the background. Every one holds the whole part, so every layout is valid.
+export const LEVELS = [2, 0.5, COARSE];
 
 const norm = (a) => ((a % 360) + 360) % 360;
 const round3 = (v) => +v.toFixed(3);
 
 /**
  * Packs until `quietMs` passes without a better layout, `maxTries` tries are done, or `shouldStop()` says so.
- * onBest({ layout, sheets, tries, tooBig }) gets every better layout that passes the check; the layout is
+ * onBest({ layout, sheets, tries, tooBig, tolerance }) gets every better layout (tolerance: the level it was placed at) that passes the check; the layout is
  * { settings, placements } as Sheet layout reads it. onProgress({ tries, rejected }) after every try.
- * nfp(A, B) works out a no-fit polygon (default: here, at once). Gives { best, tries, tooBig, none }.
+ * nfp(A, B) works out a no-fit polygon (default: here, at once). levels: tolerances, see LEVELS. Gives { best, tries,
+ * tooBig, none }.
  */
 export async function pack(data, options = {}) {
   const { onBest = () => {}, onProgress = () => {}, quietMs = QUIET, maxTries = Infinity, shouldStop = () => false } = options;
+  const levels = options.levels ?? (options.tolerance !== undefined ? [options.tolerance] : LEVELS);
   const work = options.nfp || ((A, B) => Promise.resolve(outerNfp(A, B)));
   const config = { clipperScale: SCALE, populationSize: 10, mutationRate: 10, rotations: 4 };
   const sh = data.settings.sheet, half = data.settings.distance / 2;
@@ -37,20 +42,24 @@ export async function pack(data, options = {}) {
   bin.id = -1;
   const binBox = GeometryUtil.getPolygonBounds(bin);
 
-  // sources: one per part and side up, each with its grown outline. poses: per part, the {source, angle} it may take.
+  // sources: one per part and side up, with its grown outline at each level (polys). poses: per part, the
+  // {source, angle} it may take; whether it fits the sheet is judged at the search's level.
   const sources = [];
   const poses = [];
   const tooBig = [];
   data.parts.forEach((part, index) => {
-    const outline = partLoops(part, "coarse").outline;
     const sides = part.up === "any" ? [false, true] : [false];
     const list = [];
     for (const flip of sides) {
-      const points = flip ? outline.map((p) => ({ x: part.w - p.x, y: p.y })).reverse() : outline.map((p) => ({ x: p.x, y: p.y }));
+      const polys = levels.map((tol) => {
+        const outline = partLoops(part, tol).outline;
+        const points = flip ? outline.map((p) => ({ x: part.w - p.x, y: p.y })).reverse() : outline.map((p) => ({ x: p.x, y: p.y }));
+        return grow(points, half + EXTRA);
+      });
       const s = sources.length;
-      sources.push({ part, index, flip, poly: grow(points, half + EXTRA) });
+      sources.push({ part, index, flip, polys });
       for (const angle of allowedAngles(part)) {
-        const b = GeometryUtil.getPolygonBounds(rotatePolygon(sources[s].poly, angle));
+        const b = GeometryUtil.getPolygonBounds(rotatePolygon(polys[0], angle));
         if (b.width < binBox.width && b.height < binBox.height) list.push({ s, angle });
       }
     }
@@ -61,16 +70,17 @@ export async function pack(data, options = {}) {
   // ------------------------------------------------------------- no-fit polygons
   // Turning both parts turns their no-fit polygon with them, so only pairs with the first part at 0 degrees are worked
   // out, all at once.
-  const cache = {};
-  const upright = new Map();
+  // One cache per level: the placer reads `cache` by key, so a level's keys must not meet another's.
+  const caches = levels.map(() => ({ cache: {}, upright: new Map() }));
   const uprightKey = (a, b, turn) => `${a} ${b} ${turn}`;
-  async function need(keys) {
+  async function need(keys, level) {
+    const { cache, upright } = caches[level];
     const missing = new Map();
     for (const key of keys) {
       const text = JSON.stringify(key);
       if (text in cache) continue;
       if (key.inside) {
-        const nfp = GeometryUtil.noFitPolygonRectangle(bin, rotatePolygon(sources[key.B].poly, key.Brotation));
+        const nfp = GeometryUtil.noFitPolygonRectangle(bin, rotatePolygon(sources[key.B].polys[level], key.Brotation));
         if (nfp) for (const n of nfp) if (GeometryUtil.polygonArea(n) > 0) n.reverse();
         cache[text] = nfp && nfp.length ? nfp : null;
         continue;
@@ -78,7 +88,7 @@ export async function pack(data, options = {}) {
       const turn = norm(key.Brotation - key.Arotation);
       const u = uprightKey(key.A, key.B, turn);
       if (!upright.has(u) && !missing.has(u)) {
-        missing.set(u, work(sources[key.A].poly, rotatePolygon(sources[key.B].poly, turn)).then((nfp) => upright.set(u, nfp)));
+        missing.set(u, work(sources[key.A].polys[level], rotatePolygon(sources[key.B].polys[level], turn)).then((nfp) => upright.set(u, nfp)));
       }
     }
     await Promise.all(missing.values());
@@ -142,7 +152,7 @@ export async function pack(data, options = {}) {
     return next;
   }
 
-  async function evaluate(one) {
+  async function evaluate(one, level) {
     const list = one.placement;
     const keys = [];
     for (let i = 0; i < list.length; i++) {
@@ -151,15 +161,15 @@ export async function pack(data, options = {}) {
         keys.push({ A: one.pose[j].s, B: one.pose[i].s, inside: false, Arotation: one.pose[j].angle, Brotation: one.pose[i].angle });
       }
     }
-    await need(keys);
+    await need(keys, level);
     const paths = list.map((item, i) => {
-      const p = sources[one.pose[i].s].poly.slice();
+      const p = sources[one.pose[i].s].polys[level].slice();
       p.id = one.pose[i].s;
       p.source = item.uid;
       p.rotation = one.pose[i].angle;
       return p;
     });
-    const placer = new PlacementWorker(bin, paths, paths.map((p) => p.id), one.pose.map((p) => p.angle), config, cache);
+    const placer = new PlacementWorker(bin, paths, paths.map((p) => p.id), one.pose.map((p) => p.angle), config, caches[level].cache);
     return placer.placePaths(paths);
   }
 
@@ -190,36 +200,63 @@ export async function pack(data, options = {}) {
   });
   if (!items.length) return { best: null, tries: 0, tooBig, none: true };
   // The first try: biggest first, as SVGnest does.
-  const area = (item) => Math.abs(GeometryUtil.polygonArea(sources[poses[item.part][0].s].poly));
+  const area = (item) => Math.abs(GeometryUtil.polygonArea(sources[poses[item.part][0].s].polys[0]));
   items.sort((a, b) => area(b) - area(a));
   let population = [{ placement: items, pose: items.map(randomPose) }];
   while (population.length < config.populationSize) population.push(mutate(population[0]));
 
-  let best = null, tries = 0, rejected = 0, last = Date.now();
+  let best = null, tries = 0, rejected = 0, last = Date.now(), searchBest = null;
+  // A layout better than the best so far, checked, is passed on. Gives false only when it failed the check.
+  function offer(result, level) {
+    if (!result || (best && result.fitness >= best.fitness)) return true;
+    const out = layout(result);
+    const check = checkLayout(data, out);
+    if (check.problems.length) {
+      // Should not happen. Such a layout is never passed on.
+      rejected++;
+      console.warn("nest-pack: a layout failed the check", check.problems);
+      return false;
+    }
+    best = { fitness: result.fitness, layout: out, sheets: result.placements.length };
+    last = Date.now();
+    onBest({ layout: out, sheets: best.sheets, tries, tooBig, tolerance: levels[level] });
+    return true;
+  }
+  // The finer levels: the newest order the search improved on is placed again at each, one order at a time, while the
+  // search goes on. An order waiting is replaced by a newer one.
+  let waiting = null, refining = null;
+  function refine(one) {
+    if (levels.length < 2) return;
+    waiting = one;
+    if (refining) return;
+    refining = (async () => {
+      while (waiting) {
+        const next = waiting;
+        waiting = null;
+        for (let level = 1; level < levels.length; level++) offer(await evaluate(next, level), level);
+      }
+      refining = null;
+    })();
+  }
   for (;;) {
     let one = population.find((p) => p.fitness === undefined);
     if (!one) {
       population = generation(population);
       one = population[1];
     }
-    const result = await evaluate(one);
+    const result = await evaluate(one, 0);
     tries++;
     one.fitness = result ? result.fitness : Infinity;
-    if (result && (!best || result.fitness < best.fitness)) {
-      const out = layout(result);
-      const check = checkLayout(data, out);
-      if (check.problems.length) {
-        // Should not happen. Such a try is never passed on.
-        rejected++;
-        one.fitness = Infinity;
-        console.warn("nest-pack: a layout failed the check", check.problems);
-      } else {
-        best = { fitness: result.fitness, layout: out, sheets: result.placements.length };
-        last = Date.now();
-        onBest({ layout: out, sheets: best.sheets, tries, tooBig });
-      }
+    // The search compares orders at its own level; any of them better than the best so far is worth placing finer.
+    if (result && (!searchBest || result.fitness < searchBest)) {
+      searchBest = result.fitness;
+      if (offer(result, 0)) refine(one);
+      else one.fitness = Infinity;
     }
     onProgress({ tries, rejected });
-    if (Date.now() - last > quietMs || tries >= maxTries || shouldStop()) return { best, tries, tooBig, none: false };
+    if (Date.now() - last > quietMs || tries >= maxTries || shouldStop()) {
+      while (refining && !shouldStop()) await refining;
+      return { best, tries, tooBig, none: false };
+    }
   }
 }
