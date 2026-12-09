@@ -2,8 +2,8 @@
 
 **Try it: https://itsjupiter21.github.io/nest-pack/**
 
-Packs flat parts onto sheets for CNC cutting, from the export of Onshape's **Sheet layout** feature (format
-`nest-layout 3`, documented in `nest/README.md` of Jupiter's featurescripts repo). It runs in the browser, in web
+Packs flat parts onto sheets for CNC cutting, from the export of Onshape's **Nest** and **Sheet layout** features (format
+`nest-layout 3`, documented in [`featurescript/README.md`](featurescript/README.md#format)). It runs in the browser, in web
 workers, and checks every layout before handing it back. Plain ES modules, no build step, no dependencies.
 
 Used by FRCDesignApp (a vendored copy) and meant for the 4481 CAM tools page as well.
@@ -12,6 +12,14 @@ The packer is SVGnest's method (Jack Qiao, MIT): no-fit polygons and a genetic a
 SVGnest's `geometryutil.js` and `placementworker.js` and the Clipper library it uses (Angus Johnson, Boost Software
 License; its notice is at the top of `clipper.js`). Each vendored file starts with a short note saying what was changed
 to load it as an ES module.
+
+## The FeatureScripts
+
+`featurescript/` holds Nest and Sheet layout, the Onshape features that export parts in this format and apply the
+layouts back: the source, its tests (run with fsrun, a local FeatureScript runner) and the PDF. They are published in
+Nest's Onshape document,
+https://cad.onshape.com/documents/c45956bd159c37926df1355b/w/b8cd47e74af2b458c63496aa/e/ccca6e0608827dc2613bed91 :
+this repo and that document are the two places they live; the files here are what is uploaded there.
 
 ## Website
 
@@ -97,4 +105,4 @@ in `index.js`; a page without a bundler can load `src/index.js` as it is.
   `--url https://itsjupiter21.github.io/nest-pack/` tries the live page instead.
 
 The fixtures `sample-*.json` are the 4481 page's "nest-layout 2" samples (read as v3 by `test/helpers.js`);
-`external-sample-teardrop-*.json` come from the featurescripts repo's `nest/doc/`.
+`external-sample-teardrop-*.json` come from `featurescript/doc/`.
