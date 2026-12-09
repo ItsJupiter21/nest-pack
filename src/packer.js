@@ -17,6 +17,9 @@ export const QUIET = 60000;           // ms without a better layout before it st
 // mm: how far the outlines may lie outside the parts. The search runs at the first; when it stops by itself, its best
 // order is placed again at the others in turn. Every one holds the whole part, so every layout is valid.
 export const LEVELS = [2, 0.5];
+// How much the width the parts reach to on the earlier sheets counts against the last sheet's (1: SVGnest's score). The
+// earlier sheets are used whole; what is left over is a strip on the last sheet, so that one counts most.
+export const EARLIER_SHEETS = 0.1;
 
 const norm = (a) => ((a % 360) + 360) % 360;
 const round3 = (v) => +v.toFixed(3);
@@ -52,7 +55,7 @@ export async function pack(data, options = {}) {
   const levels = options.levels ?? (options.tolerance !== undefined ? [options.tolerance] : LEVELS);
   const random = seededRandom(options.seed ?? JSON.stringify(data));
   const work = options.nfp || ((A, B) => Promise.resolve(outerNfp(A, B)));
-  const config = { clipperScale: SCALE, populationSize: 10, mutationRate: 10, rotations: 4 };
+  const config = { clipperScale: SCALE, populationSize: 10, mutationRate: 10, rotations: 4, earlierSheets: options.earlierSheets ?? EARLIER_SHEETS };
   const sh = data.settings.sheet, half = data.settings.distance / 2;
   // Parts grow by half the distance, so the sheet's usable area grows by that much too: then the real outline ends
   // exactly `margin` (plus EXTRA) from the sheet edge.

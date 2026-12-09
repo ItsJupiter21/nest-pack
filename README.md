@@ -76,6 +76,8 @@ const run = startNesting(data, { onBest: ({ layout, sheets }) => show(layout), q
   no worker starts another. It stops by itself after `quietMs` (default 60 s) without a better layout.
 - `pack(data, { onBest, onProgress, quietMs, maxTries, shouldStop, nfp, levels, tolerance })`: the same without workers
   (Node, tests). `levels` replaces `LEVELS`; `tolerance` packs at that one level only.
+- `earlierSheets` (default `EARLIER_SHEETS`, 0.1): how much the earlier sheets' widths count against the last sheet's in the
+  score; 1 is SVGnest's score. The earlier sheets are used whole, so the offcut that counts is the strip on the last one.
 - `seed` (number or text): the search's random numbers come from it, so the same seed and parts give the same layouts
   at the same try counts, on any machine and helper count. Default: the parts and settings, so the same export always
   runs the same way; pass another seed for a different run. Only where it stops depends on time (`quietMs`, Stop).

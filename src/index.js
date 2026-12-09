@@ -3,7 +3,7 @@
 
 export { FORMAT, MAX_COPIES, COARSE, DENSE, parseExport, partLoops, sampleLoops, mirrorLoop, loopPolygon, splineAt, allowedAngles, angleAllowed } from "./format.js";
 export { checkLayout, lastSheetUse, place, gap, gapEveryPiece, area, box, MAX_LAYOUT_TEXT } from "./check.js";
-export { pack, QUIET, LEVELS } from "./packer.js";
+export { pack, QUIET, LEVELS, EARLIER_SHEETS } from "./packer.js";
 export { svg } from "./draw.js";
 
 /**

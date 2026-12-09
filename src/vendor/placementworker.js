@@ -1,5 +1,7 @@
 // nest-pack: loaded as an ES module, with ClipperLib and GeometryUtil imported. placePaths reads its own object as `this`
-// (SVGnest read it from global.env.self). Otherwise unchanged.
+// (SVGnest read it from global.env.self). The score's tie-breaker is changed: SVGnest added every sheet's width, nest-pack
+// counts the last sheet's in full and the others' at config.earlierSheets (default 0.1), because the earlier sheets are
+// used whole and the offcut that counts is the one on the last sheet. Otherwise unchanged.
 import { ClipperLib } from "./clipper.js";
 import { GeometryUtil } from "./geometryutil.js";
 const self = {}, window = undefined;
@@ -85,6 +87,7 @@ function PlacementWorker(binPolygon, paths, ids, rotations, config, nfpCache){
 		
 		var allplacements = [];
 		var fitness = 0;
+		var widths = [];
 		var binarea = Math.abs(GeometryUtil.polygonArea(self.binPolygon));
 		var key, nfp;
 		
@@ -269,7 +272,7 @@ function PlacementWorker(binPolygon, paths, ids, rotations, config, nfpCache){
 			}
 			
 			if(minwidth){
-				fitness += minwidth/binarea;
+				widths.push(minwidth);
 			}
 			
 			for(i=0; i<placed.length; i++){
@@ -287,6 +290,12 @@ function PlacementWorker(binPolygon, paths, ids, rotations, config, nfpCache){
 			}
 		}
 		
+		// nest-pack: the last sheet's width in full, the earlier ones' a little (see the top)
+		var earlier = this.config.earlierSheets === undefined ? 0.1 : this.config.earlierSheets;
+		for(i=0; i<widths.length; i++){
+			fitness += (i === widths.length - 1 ? 1 : earlier)*widths[i]/binarea;
+		}
+
 		// there were parts that couldn't be placed
 		fitness += 2*paths.length;
 		

@@ -89,6 +89,8 @@ export function pack(
         maxTries?: number;
         /** Fixes the order of tries. Default: the export data, so the same export runs the same way. */
         seed?: number | string;
+        /** How much the earlier sheets' widths count against the last sheet's (default EARLIER_SHEETS, 0.1; 1: SVGnest). */
+        earlierSheets?: number;
         shouldStop?: () => boolean;
         nfp?: (a: { x: number; y: number }[], b: { x: number; y: number }[]) => Promise<{ x: number; y: number }[][] | null>;
     }
