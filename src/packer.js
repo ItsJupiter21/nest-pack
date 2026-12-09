@@ -25,7 +25,7 @@ const round3 = (v) => +v.toFixed(3);
  * Packs until `quietMs` passes without a better layout, `maxTries` tries are done, or `shouldStop()` says so.
  * onBest({ layout, sheets, tries, tooBig, tolerance }) gets every better layout (tolerance: the level it was placed at) that passes the check; the layout is
  * { settings, placements } as Sheet layout reads it. onProgress({ tries, rejected }) after every try.
- * nfp(A, B) works out a no-fit polygon (default: here, at once). levels: tolerances, see LEVELS. Gives { best, tries,
+ * nfp(A, B, level) works out a no-fit polygon (default: here, at once); level 0 is the search's. levels: tolerances, see LEVELS. Gives { best, tries,
  * tooBig, none }.
  */
 export async function pack(data, options = {}) {
@@ -88,7 +88,8 @@ export async function pack(data, options = {}) {
       const turn = norm(key.Brotation - key.Arotation);
       const u = uprightKey(key.A, key.B, turn);
       if (!upright.has(u) && !missing.has(u)) {
-        missing.set(u, work(sources[key.A].polys[level], rotatePolygon(sources[key.B].polys[level], turn)).then((nfp) => upright.set(u, nfp)));
+        missing.set(u, work(sources[key.A].polys[level], rotatePolygon(sources[key.B].polys[level], turn), level)
+          .then((nfp) => upright.set(u, nfp)));
       }
     }
     await Promise.all(missing.values());
