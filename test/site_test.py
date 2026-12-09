@@ -206,6 +206,12 @@ async def steps(browser, url, export, seconds):
         f"JSON.stringify(JSON.parse(document.getElementById('nestin').value)) === JSON.stringify({json.dumps(json.loads(text))})")
     yield "the address is back to the plain page", await browser.js(f"location.href === {json.dumps(url)}")
     await browser.js("(() => { document.getElementById('neststop').click(); return true; })()")
+    await browser.go("about:blank")
+    await browser.open_link(url + "#demo")
+    demo = await wait_for(browser, CHECK, 120)
+    yield "#demo loads the demo and nests", (bool(demo) and demo.get("type") != "timeout" and demo["problems"] == []
+        and "Turnbuckle Support Plate" in await browser.js("document.getElementById('nestin').value"))
+    await browser.js("(() => { document.getElementById('neststop').click(); return true; })()")
     await browser.js("(() => { location.hash = '#nest=%E0%A4%A'; return true; })()")      # the same page: hashchange
     await asyncio.sleep(.5)
     yield "a broken Link: a message", await browser.js(

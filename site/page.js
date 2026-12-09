@@ -5,9 +5,10 @@ import { parseExport, startNesting, checkLayout, lastSheetUse, svg } from "../sr
 const $ = (id) => document.getElementById(id);
 
 // #nest=<export> (the Link box in Nest's External tab) fills in the export and starts nesting. The address then goes
-// back to the plain page, so a reload or a bookmark does not carry the parts.
+// back to the plain page, so a reload or a bookmark does not carry the parts. #demo loads the demo, and stays.
 function fromHash() {
   const hash = location.hash;
+  if (hash === "#demo") { loadDemo(); return; }
   if (!hash.startsWith("#nest=")) return;
   history.replaceState(null, "", location.pathname + location.search);
   let text = hash.slice("#nest=".length);
@@ -149,7 +150,7 @@ function start() {
 
 $("nestgo").addEventListener("click", start);
 // The demo: a robot's plates, as Nest exports them.
-$("nestdemo").addEventListener("click", async () => {
+async function loadDemo() {
   try {
     const response = await fetch(new URL("demo.json", import.meta.url));
     if (!response.ok) throw new Error(response.statusText);
@@ -160,7 +161,8 @@ $("nestdemo").addEventListener("click", async () => {
     return;
   }
   start();
-});
+}
+$("nestdemo").addEventListener("click", loadDemo);
 $("neststop").addEventListener("click", () => {
   stopNesting();
   ended = "Stopped.";
