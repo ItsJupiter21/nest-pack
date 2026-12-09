@@ -146,12 +146,12 @@ async def steps(browser, url, export, seconds):
     yield "the title is nest-pack", await browser.js("document.title === 'nest-pack' && document.querySelector('h1').textContent === 'nest-pack'")
     yield "no team branding", await browser.js(
         "!/4481|Rembrandt|CAM tools|G-code|Bebas/i.test(document.documentElement.outerHTML) && !document.querySelector('img')")
-    yield "the licences and the repo links are there", await browser.js("""(async () => {
+    yield "the licences, the repo and Nest's Onshape document are linked", await browser.js("""(async () => {
       const own = ['LICENSE', 'SVGnest-LICENSE.txt'].map((f) => new URL(f, document.baseURI).href);
       const links = [...document.querySelectorAll('a')].map((a) => a.href);
       if (!own.every((f) => links.includes(f))) return false;
       if (!links.includes('https://github.com/ItsJupiter21/nest-pack') ||
-          !links.includes('https://github.com/ItsJupiter21/featurescripts/tree/main/nest')) return false;
+          !links.some((l) => l.startsWith('https://cad.onshape.com/documents/'))) return false;
       return (await Promise.all(own.map((f) => fetch(f).then((r) => r.ok)))).every(Boolean); })()""")
     await browser.js("(() => { window.blocked = []; document.addEventListener('securitypolicyviolation', e => blocked.push(e.violatedDirective + ' ' + e.blockedURI)); return true; })()")
     await browser.js(paste("hello"))
