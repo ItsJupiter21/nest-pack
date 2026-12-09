@@ -123,7 +123,9 @@ function start() {
   $("nestcard").hidden = false;
   showState();
   timer = setInterval(showState, 100);
+  // The seed is the text as pasted, spaces and all: the same text runs the same tries, and a space anywhere runs others.
   const run = startNesting(data, {
+    seed: $("nestin").value,
     onBest: (b) => { best = b; tries = b.tries; showBest(); showState(); },
     onProgress: (p) => { tries = p.tries; },
   });

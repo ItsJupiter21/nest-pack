@@ -80,7 +80,8 @@ const run = startNesting(data, { onBest: ({ layout, sheets }) => show(layout), q
   score; 1 is SVGnest's score. The earlier sheets are used whole, so the offcut that counts is the strip on the last one.
 - `seed` (number or text): the search's random numbers come from it, so the same seed and parts give the same layouts
   at the same try counts, on any machine and helper count. Default: the parts and settings, so the same export always
-  runs the same way; pass another seed for a different run. Only where it stops depends on time (`quietMs`, Stop).
+  runs the same way; pass another seed for a different run. The page uses the pasted text as it is, so a space
+  added anywhere gives another run. Only where it stops depends on time (`quietMs`, Stop).
 - `checkLayout(data, layout, minGap?)` → `{ problems, placed, missing }`; `svg(data, placed, sheets)` draws it;
   `lastSheetUse(data, placed)` → `{ sheet, covered, used, free }`: on the last sheet, the share of the area inside the
   margins the parts' outlines cover, the share of its width they reach to, and the mm left at its right.
