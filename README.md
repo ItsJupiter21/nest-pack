@@ -1,5 +1,7 @@
 # nest-pack
 
+**Try it: https://itsjupiter21.github.io/nest-pack/**
+
 Packs flat parts onto sheets for CNC cutting, from the export of Onshape's **Sheet layout** feature (format
 `nest-layout 3`, documented in `nest/README.md` of Jupiter's featurescripts repo). It runs in the browser, in web
 workers, and checks every layout before handing it back. Plain ES modules, no build step, no dependencies.
