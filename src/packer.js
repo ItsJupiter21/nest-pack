@@ -21,16 +21,36 @@ export const LEVELS = [2, 0.5];
 const norm = (a) => ((a % 360) + 360) % 360;
 const round3 = (v) => +v.toFixed(3);
 
+// The search's random numbers come from a seed, so the same seed runs the same tries in the same order. The default
+// seed is the parts and settings themselves: the same export always runs the same way.
+function hash(text) {
+  let h = 2166136261;                                   // FNV-1a, 32 bits
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+export function seededRandom(seed) {
+  let a = typeof seed === "number" ? seed >>> 0 : hash(String(seed));
+  return () => {                                        // mulberry32
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 /**
  * Packs until `quietMs` passes without a better layout, `maxTries` tries are done, or `shouldStop()` says so.
  * onBest({ layout, sheets, tries, tooBig, tolerance }) gets every better layout (tolerance: the level it was placed at) that passes the check; the layout is
  * { settings, placements } as Sheet layout reads it. onProgress({ tries, rejected }) after every try.
  * nfp(A, B, level) works out a no-fit polygon (default: here, at once); level 0 is the search's. levels: tolerances, see LEVELS. Gives { best, tries,
- * tooBig, none }.
+ * tooBig, none }. seed (number or text; default: the export data) fixes the order of tries: the same seed and data give
+ * the same layouts at the same try counts. Only when it stops (quietMs, shouldStop) depends on time.
  */
 export async function pack(data, options = {}) {
   const { onBest = () => {}, onProgress = () => {}, quietMs = QUIET, maxTries = Infinity, shouldStop = () => false } = options;
   const levels = options.levels ?? (options.tolerance !== undefined ? [options.tolerance] : LEVELS);
+  const random = seededRandom(options.seed ?? JSON.stringify(data));
   const work = options.nfp || ((A, B) => Promise.resolve(outerNfp(A, B)));
   const config = { clipperScale: SCALE, populationSize: 10, mutationRate: 10, rotations: 4 };
   const sh = data.settings.sheet, half = data.settings.distance / 2;
@@ -106,21 +126,21 @@ export async function pack(data, options = {}) {
 
   const randomPose = (item) => {
     const list = poses[item.part];
-    return list[Math.floor(Math.random() * list.length)];
+    return list[Math.floor(random() * list.length)];
   };
   function mutate(one) {
     const clone = { placement: one.placement.slice(), pose: one.pose.slice() };
     for (let i = 0; i < clone.placement.length; i++) {
-      if (Math.random() < 0.01 * config.mutationRate && i + 1 < clone.placement.length) {
+      if (random() < 0.01 * config.mutationRate && i + 1 < clone.placement.length) {
         [clone.placement[i], clone.placement[i + 1]] = [clone.placement[i + 1], clone.placement[i]];
         [clone.pose[i], clone.pose[i + 1]] = [clone.pose[i + 1], clone.pose[i]];
       }
-      if (Math.random() < 0.01 * config.mutationRate) clone.pose[i] = randomPose(clone.placement[i]);
+      if (random() < 0.01 * config.mutationRate) clone.pose[i] = randomPose(clone.placement[i]);
     }
     return clone;
   }
   function mate(male, female) {
-    const cut = Math.round(Math.min(Math.max(Math.random(), 0.1), 0.9) * (male.placement.length - 1));
+    const cut = Math.round(Math.min(Math.max(random(), 0.1), 0.9) * (male.placement.length - 1));
     const child = (a, b) => {
       const gene = a.placement.slice(0, cut), pose = a.pose.slice(0, cut);
       const have = new Set(gene.map((g) => g.uid));
@@ -131,7 +151,7 @@ export async function pack(data, options = {}) {
   }
   function pick(population, exclude) {
     const pop = population.filter((p) => p !== exclude);
-    const rand = Math.random();
+    const rand = random();
     const weight = 1 / pop.length;
     let lower = 0, upper = weight;
     for (let i = 0; i < pop.length; i++) {

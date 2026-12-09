@@ -71,11 +71,14 @@ const run = startNesting(data, { onBest: ({ layout, sheets }) => show(layout), q
 // run.stop() whenever; run.done resolves with { layout, sheets, tooBig, tries, stopped, none }.
 ```
 
-- `startNesting(data, { onBest, onProgress, quietMs, helpers })`: the page's entry point. Starts one module worker for
+- `startNesting(data, { onBest, onProgress, quietMs, helpers, seed })`: the page's entry point. Starts one module worker for
   the genetic algorithm and `helpers` (default: cores − 1) for no-fit polygons, joined by MessagePorts, so
   no worker starts another. It stops by itself after `quietMs` (default 60 s) without a better layout.
 - `pack(data, { onBest, onProgress, quietMs, maxTries, shouldStop, nfp, levels, tolerance })`: the same without workers
   (Node, tests). `levels` replaces `LEVELS`; `tolerance` packs at that one level only.
+- `seed` (number or text): the search's random numbers come from it, so the same seed and parts give the same layouts
+  at the same try counts, on any machine and helper count. Default: the parts and settings, so the same export always
+  runs the same way; pass another seed for a different run. Only where it stops depends on time (`quietMs`, Stop).
 - `checkLayout(data, layout, minGap?)` → `{ problems, placed, missing }`; `svg(data, placed, sheets)` draws it.
 
 For other tools that only need the geometry:

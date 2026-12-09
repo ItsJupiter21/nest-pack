@@ -80,3 +80,15 @@ test("one level: tolerance alone", async () => {
   await pack(data, { maxTries: 5, tolerance: 0.5, onBest: (b) => bests.push(b) });
   assert.ok(bests.length && bests.every((b) => b.tolerance === 0.5));
 });
+
+test("the same seed and parts run the same tries; another seed runs others", async () => {
+  const data = parsed(exportOf([wavePart(), cornerPart(), pacPart(), lPart({ copies: 4 })]));
+  const trace = async (seed) => {
+    const bests = [];
+    await pack(data, { maxTries: 30, seed, onBest: (b) => bests.push({ tries: b.tries, layout: b.layout }) });
+    return bests;
+  };
+  assert.deepEqual(await trace(undefined), await trace(undefined), "default seed: the data");
+  assert.deepEqual(await trace(7), await trace(7));
+  assert.notDeepEqual(await trace(7), await trace(8));
+});

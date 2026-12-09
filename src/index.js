@@ -12,7 +12,7 @@ export { svg } from "./draw.js";
  * rejected }). Gives { stop(), done }: done resolves with the last best ({ layout, sheets, tooBig, tries, stopped,
  * none }) when the packing stops by itself or stop() is called, and rejects when the worker breaks.
  */
-export function startNesting(data, { onBest, onProgress, quietMs, helpers } = {}) {
+export function startNesting(data, { onBest, onProgress, quietMs, helpers, seed } = {}) {
   const cores = (typeof navigator !== "undefined" && navigator.hardwareConcurrency) || 4;
   const count = helpers ?? Math.max(1, cores - 1);
   const main = new Worker(new URL("./pack-worker.js", import.meta.url), { type: "module" });
@@ -50,7 +50,7 @@ export function startNesting(data, { onBest, onProgress, quietMs, helpers } = {}
     end();
     fail(new Error(event.message || "The packing worker failed"));
   };
-  main.postMessage({ data, quietMs, ports }, ports);
+  main.postMessage({ data, quietMs, seed, ports }, ports);
   return {
     done,
     stop() {

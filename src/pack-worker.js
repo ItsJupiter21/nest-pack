@@ -1,4 +1,4 @@
-// The packing worker. Gets { data, quietMs, ports } (ports: one MessagePort per helper worker, maybe none) and posts
+// The packing worker. Gets { data, quietMs, seed, ports } (ports: one MessagePort per helper worker, maybe none) and posts
 // { type: "best", layout, sheets, tries, tooBig, tolerance }, { type: "progress", tries, rejected } and { type: "done", ... }.
 // { type: "lost", helper } says a helper broke: its jobs, and every later one, are worked out here.
 import { pack } from "./packer.js";
@@ -42,6 +42,7 @@ self.onmessage = async (event) => {
   const result = await pack(m.data, {
     nfp,
     quietMs: m.quietMs,
+    seed: m.seed,
     onBest: (best) => postMessage({ type: "best", ...best }),
     onProgress: (progress) => postMessage({ type: "progress", ...progress }),
   });
