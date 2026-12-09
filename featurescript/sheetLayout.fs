@@ -1,0 +1,81 @@
+FeatureScript 3132;
+// SPDX-License-Identifier: MIT
+import(path : "onshape/std/common.fs", version : "3132.0");
+export import(path : "cfdbcb74b4635e582b1bc6fe", version : "5b2abe32b9b9f50bff812e79"); // nestCommon.fs
+import(path : "0e202c45ef96bed868390e43", version : "45aadac1a3ef50e3a4c09e72"); // nestPlace.fs
+import(path : "cc919496b674304a85e9a0a4", version : "84d1b1ebcd1b679485617945"); // nestExternal.fs
+
+// Sheet layout: Nest's External tab on its own, for layout tools that work through Onshape's API. On every rebuild it
+// writes the parts and the settings (format "nest-layout 3", README.md) into an attribute on the parts, and into the
+// variable #sheetLayout to look at, and applies the layout a tool wrote into "Layout". It never packs and has no
+// buttons, so it stays quick; it does not measure the distance between parts either (the tool keeps it), only that
+// parts lie inside the margins and are as exported.
+
+export const SHEET_LAYOUT_ATTRIBUTE = "nestSheetLayout";
+export const SHEET_LAYOUT_VARIABLE = "sheetLayout";      // the export again, to look at in the Variable table
+
+annotation { "Feature Type Name" : "Sheet layout",
+        "Feature Type Description" : "Puts flat parts where a layout tool says. The tool reads the parts from this feature and writes the layout back; " ~
+        "for laying parts out in Onshape itself, use Nest." }
+export const sheetLayout = defineFeature(function(context is Context, id is Id, definition is map)
+    precondition
+    {
+        nestPartsPredicate(definition);
+
+        annotation { "Name" : "Distance between parts", "UIHint" : UIHint.REMEMBER_PREVIOUS_VALUE,
+                    "Description" : "The smallest gap the layout tool leaves between parts, usually the tool diameter plus a little." }
+        isLength(definition.distance, NEST_DISTANCE);
+
+        nestSheetPredicate(definition);
+
+        annotation { "Name" : "Layout", "MaxLength" : 100000, "Description" : "Written by the layout tool: where each part goes." }
+        definition.layout is string;
+    }
+    {
+        const parts = nestParts(context, definition);
+        var ids = [];
+        for (var i = 0; i < size(parts); i += 1)
+            ids = append(ids, "" ~ (i + 1));
+        const exported = nestExportText(context, definition, parts, ids);
+        var problem = "";
+        if (definition.layout == "")
+            reportFeatureInfo(context, id, size(parts) ~ (size(parts) == 1 ? " part is" : " parts are") ~ " ready for a layout tool.");
+        else
+        {
+            // A layout that cannot be used leaves the parts where they are, with a warning: an error would undo the export too.
+            var placed = undefined;
+            try
+            {
+                placed = nestLayoutPlacements(context, definition, nestParseLayout(definition.layout), parts, ids, exported.areas);
+            }
+            catch (error)
+            {
+                problem = error.customMessage is string ? error.customMessage : "The layout cannot be read.";
+            }
+            if (placed != undefined)
+            {
+                var place = mergeMaps(definition, nestSettings(definition));
+                place.placements = placed.placements;
+                place.distanceCheck = false;
+                place.parkErrors = true;
+                nestPlace(context, id, place, parts, "Lay out again.", true);
+                if (size(placed.changed) > 0)
+                    problem = "Changed since the layout was made: part " ~ placed.changed[0] ~ (size(placed.changed) > 1 ? " and " ~ (size(placed.changed) - 1) ~ " more" : "") ~
+                        ". Lay out again.";
+                else if (placed.otherSettings)
+                    problem = "The layout was made for another sheet or distance. Lay out again.";
+            }
+        }
+        // For the layout tool: the export, and which part each id is.
+        for (var i = 0; i < size(parts); i += 1)
+            setAttribute(context, { "entities" : parts[i].body, "name" : SHEET_LAYOUT_ATTRIBUTE,
+                        "attribute" : i == 0 ? { "feature" : id[0], "id" : ids[i], "export" : exported.text } : { "feature" : id[0], "id" : ids[i] } });
+        // For people: the same text as a variable, #sheetLayout, to read in the Variable table.
+        setVariable(context, SHEET_LAYOUT_VARIABLE, exported.text);
+        if (problem != "")
+        {
+            const placing = getFeatureWarning(context, id);
+            reportFeatureWarning(context, id, problem ~ (placing is string && placing != "" ? " " ~ placing : ""));
+        }
+    }, { "pick" : NestPick.PICK, "thickness" : 6 * millimeter, "leaveOut" : qNothing(), "items" : [], "margin" : 10 * millimeter, "distance" : 7 * millimeter,
+         "grain" : NestGrain.WIDTH, "corner" : qNothing(), "outlines" : true, "stock" : false, "layout" : "" });

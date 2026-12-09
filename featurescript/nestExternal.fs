@@ -1,0 +1,643 @@
+FeatureScript 3132;
+// SPDX-License-Identifier: MIT
+import(path : "onshape/std/common.fs", version : "3132.0");
+import(path : "cfdbcb74b4635e582b1bc6fe", version : "5b2abe32b9b9f50bff812e79"); // nestCommon.fs
+
+// Nest: the External tab. The parts go out as text; a layout made elsewhere comes back.
+
+// ---- the External tab: the parts go out as text, a layout made elsewhere comes back ----
+//
+// Export writes the parts as JSON for another layout tool; the layout it returns is pasted back as JSON
+// and applied on every rebuild, with the same checks as Nest: a part that changed since the export,
+// lies outside the margins or comes too close to another is parked with a warning. The format is in
+// README.md ("External tab"). Each text box holds up to 100,000 characters (Onshape refuses a
+// MaxLength of 1,000,000, and needs it written as a number, not a constant).
+
+// ---- numbers as text ----
+
+// A whole number's digits: FeatureScript writes large numbers as 1.2e+7.
+export function nestWhole(n is number) returns string
+{
+    var a = abs(round(n));
+    var text = "";
+    while (a >= 10)
+    {
+        text = (a % 10) ~ text;
+        a = floor(a / 10);
+    }
+    return (round(n) < 0 ? "-" : "") ~ a ~ text;
+}
+
+// A number with at most "digits" decimals (6 at most), as JSON text.
+export function nestDecimal(value is number, digits is number) returns string
+{
+    const scale = 10 ^ digits;
+    const n = round(value * scale);
+    var f = abs(n) % scale;
+    var d = digits;
+    while (f != 0 && f % 10 == 0)
+    {
+        f = f / 10;
+        d -= 1;
+    }
+    var decimals = f == 0 ? "" : "" ~ f;
+    while (decimals != "" && length(decimals) < d)
+        decimals = "0" ~ decimals;
+    return (n < 0 ? "-" : "") ~ nestWhole(floor(abs(n) / scale)) ~ (decimals == "" ? "" : "." ~ decimals);
+}
+
+// Micrometres as millimetres.
+export function nestMm(um is number) returns string
+{
+    return nestDecimal(um / 1000, 3);
+}
+
+// ---- a part's outline as it is: lines, arcs and splines ----
+//
+// Read from the faces lying flat at the part's bottom and top: one call per edge (two for a spline), far less
+// than following every curve with points. Layout tools turn the exact edges into whatever polygons they need.
+
+const NEST_NEAR = 5;        // micrometres: ends this close are one point
+
+function nestNear(p is array, q is array) returns boolean
+{
+    return abs(p[0] - q[0]) <= NEST_NEAR && abs(p[1] - q[1]) <= NEST_NEAR;
+}
+
+// A point in the part's flat frame, seen from above, in micrometres.
+function nestFlatPoint(flat is Transform, p is Vector) returns array
+{
+    const q = flat * p;
+    return [q[0] / meter * 1e6, q[1] / meter * 1e6];
+}
+
+// A B-spline { degree, knots, points, weights, periodic } run the other way.
+function nestReverseSpline(s is map) returns map
+{
+    const a = s.knots[0];
+    const b = s.knots[size(s.knots) - 1];
+    var r = s;
+    r.knots = reverse(mapArray(s.knots, function(k) { return a + b - k; }));
+    r.points = reverse(s.points);
+    if (s.weights != undefined)
+        r.weights = reverse(s.weights);
+    return r;
+}
+
+// An edge lying flat, seen from above (micrometres): { points (five, from its start to its end), kind ("line", "arc" or
+// "curve"), closed, spline (for a curve) }.
+function nestFlatEdge(context is Context, edge is Query, flat is Transform, kind is string) returns map
+{
+    var points = [];
+    for (var l in evEdgeTangentLines(context, { "edge" : edge, "parameters" : [0, 0.25, 0.5, 0.75, 1] }))
+        points = append(points, nestFlatPoint(flat, l.origin));
+    var result = { "points" : points, "kind" : kind, "closed" : nestNear(points[0], points[4]) };
+    if (kind == "curve")
+    {
+        // The edge's own stretch of its curve, exact for splines and conics.
+        const curve = evApproximateBSplineCurve(context, { "edge" : edge, "tolerance" : 1e-7 });
+        var knots = [];
+        for (var k in curve.knots)
+            knots = append(knots, k);
+        var spline = { "degree" : curve.degree, "knots" : knots, "points" : mapArray(curve.controlPoints, function(c) { return nestFlatPoint(flat, c); }),
+            "periodic" : curve.isPeriodic == true };
+        if (curve.isRational == true)
+        {
+            var weights = [];
+            for (var w in curve.weights)
+                weights = append(weights, w);
+            spline.weights = weights;
+        }
+        if (!spline.periodic && !result.closed && !nestNear(spline.points[0], points[0]) && nestNear(spline.points[0], points[4]))
+            spline = nestReverseSpline(spline);
+        result.spline = spline;
+    }
+    return result;
+}
+
+function nestReverseEdge(e is map) returns map
+{
+    var r = e;
+    r.points = reverse(e.points);
+    if (e.spline != undefined)
+        r.spline = nestReverseSpline(e.spline);
+    return r;
+}
+
+// True when p lies inside the polygon (points [x, y]).
+function nestInPolygon(p is array, polygon is array) returns boolean
+{
+    var inside = false;
+    const n = size(polygon);
+    for (var i = 0; i < n; i += 1)
+    {
+        const a = polygon[i];
+        const b = polygon[(i + 1) % n];
+        if ((a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]))
+            inside = !inside;
+    }
+    return inside;
+}
+
+// A loop of edges in order: { edges, polygon (four points per edge), area (signed: positive counterclockwise), bounds }.
+function nestLoopOf(chain is array) returns map
+{
+    var polygon = [];
+    for (var e in chain)
+        for (var k = 0; k < 4; k += 1)
+            polygon = append(polygon, e.points[k]);
+    var area = 0;
+    var bounds = { "x0" : 1e12, "y0" : 1e12, "x1" : -1e12, "y1" : -1e12 };
+    for (var i = 0; i < size(polygon); i += 1)
+    {
+        const a = polygon[i];
+        const b = polygon[(i + 1) % size(polygon)];
+        area += 0.5 * (a[0] * b[1] - b[0] * a[1]);
+        bounds = { "x0" : min(bounds.x0, a[0]), "y0" : min(bounds.y0, a[1]), "x1" : max(bounds.x1, a[0]), "y1" : max(bounds.y1, a[1]) };
+    }
+    return { "edges" : chain, "polygon" : polygon, "area" : area, "bounds" : bounds };
+}
+
+// The loops of the faces lying flat at the bottom (or the top) of a part, largest first, or undefined when there are no such
+// faces or their edges do not close into loops.
+function nestLevelLoops(context is Context, body is Query, flat is map, bottom is boolean)
+{
+    var faces = [];
+    for (var face in evaluateQuery(context, qGeometry(qOwnedByBody(body, EntityType.FACE), GeometryType.PLANE)))
+    {
+        const p = evPlane(context, { "face" : face });
+        const nz = (flat.transform.linear * p.normal)[2];
+        const z = (flat.transform * p.origin)[2] / meter * 1e6;
+        if (bottom ? (nz < -1 + 1e-9 && abs(z) < NEST_SAME_THICKNESS) : (nz > 1 - 1e-9 && abs(z - flat.t) < NEST_SAME_THICKNESS))
+            faces = append(faces, face);
+    }
+    if (size(faces) == 0)
+        return undefined;
+    const edges = qAdjacent(qUnion(faces), AdjacencyType.EDGE, EntityType.EDGE);
+    const lines = evaluateQuery(context, qGeometry(edges, GeometryType.LINE));
+    const arcs = evaluateQuery(context, qUnion([qGeometry(edges, GeometryType.ARC), qGeometry(edges, GeometryType.CIRCLE)]));
+    var all = [];
+    for (var edge in evaluateQuery(context, edges))
+        all = append(all, nestFlatEdge(context, edge, flat.transform, isIn(edge, lines) ? "line" : (isIn(edge, arcs) ? "arc" : "curve")));
+    // Edges joined end to end. "at" holds the open edges' ends by point key: [edge, 0 for its start or 1 for its end].
+    var at = {};
+    for (var i = 0; i < size(all); i += 1)
+        if (!all[i].closed)
+            for (var end in [0, 1])
+            {
+                const p = all[i].points[4 * end];
+                const k = round(p[0] / 5) ~ "," ~ round(p[1] / 5);
+                at[k] = append(at[k] == undefined ? [] : at[k], [i, end]);
+            }
+    var used = makeArray(size(all), false);
+    var loops = [];
+    for (var i = 0; i < size(all); i += 1)
+    {
+        if (used[i])
+            continue;
+        used[i] = true;
+        var chain = [all[i]];
+        const start = all[i].points[0];
+        var end = all[i].points[4];
+        while (!all[i].closed && !nestNear(end, start))
+        {
+            var next = undefined;
+            const kx = round(end[0] / 5);
+            const ky = round(end[1] / 5);
+            for (var dx in [0, -1, 1])
+                for (var dy in [0, -1, 1])
+                    for (var c in (at[(kx + dx) ~ "," ~ (ky + dy)] == undefined ? [] : at[(kx + dx) ~ "," ~ (ky + dy)]))
+                        if (next == undefined && !used[c[0]] && nestNear(all[c[0]].points[4 * c[1]], end))
+                            next = c;
+            if (next == undefined)
+                return undefined;       // an open end
+            used[next[0]] = true;
+            const e = next[1] == 0 ? all[next[0]] : nestReverseEdge(all[next[0]]);
+            chain = append(chain, e);
+            end = e.points[4];
+        }
+        loops = append(loops, nestLoopOf(chain));
+    }
+    return sort(loops, function(a, b) { return abs(b.area) - abs(a.area); });
+}
+
+// True when the first loop holds all the others.
+function nestLevelValid(loops) returns boolean
+{
+    if (loops == undefined || size(loops) == 0)
+        return false;
+    for (var i = 1; i < size(loops); i += 1)
+        if (!nestInPolygon(loops[i].polygon[0], loops[0].polygon))
+            return false;
+    return true;
+}
+
+// True when two holes, one in the bottom and one in the top, are the same hole through the part.
+function nestLoopsOverlap(a is map, b is map) returns boolean
+{
+    if (a.bounds.x0 > b.bounds.x1 || b.bounds.x0 > a.bounds.x1 || a.bounds.y0 > b.bounds.y1 || b.bounds.y0 > a.bounds.y1)
+        return false;
+    if (abs(a.bounds.x0 - b.bounds.x0) <= NEST_NEAR && abs(a.bounds.y0 - b.bounds.y0) <= NEST_NEAR && abs(a.bounds.x1 - b.bounds.x1) <= NEST_NEAR &&
+        abs(a.bounds.y1 - b.bounds.y1) <= NEST_NEAR)
+        return true;
+    return nestInPolygon(a.polygon[0], b.polygon) || nestInPolygon(b.polygon[0], a.polygon);
+}
+
+// The bulge of the arc from a through m, its middle, to b: tan(sweep / 4), positive counterclockwise.
+function nestBulge(a is array, m is array, b is array) returns number
+{
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const chord = sqrt(dx * dx + dy * dy);
+    const left = (dx * (m[1] - a[1]) - dy * (m[0] - a[0])) / chord;     // how far m lies left of the chord
+    return -2 * left / chord;
+}
+
+// A loop as entries [x, y, edge] (micrometres): each starts a piece that runs to the next entry's point, or back to its own
+// for a loop of one piece. edge is 0 for a straight piece, a bulge for an arc, or a B-spline map. Counterclockwise or not.
+function nestEntries(loop is map, counterclockwise is boolean) returns array
+{
+    var chain = loop.edges;
+    if ((loop.area > 0) != counterclockwise)
+        chain = mapArray(reverse(chain), function(e) { return nestReverseEdge(e); });
+    var entries = [];
+    for (var e in chain)
+    {
+        const p = e.points;
+        if (e.kind == "line")
+            entries = append(entries, [p[0][0], p[0][1], 0]);
+        else if (e.kind == "arc" && e.closed)
+            entries = concatenateArrays([entries, [[p[0][0], p[0][1], nestBulge(p[0], p[1], p[2])], [p[2][0], p[2][1], nestBulge(p[2], p[3], p[4])]]]);
+        else if (e.kind == "arc")
+            entries = append(entries, [p[0][0], p[0][1], nestBulge(p[0], p[2], p[4])]);
+        else
+            entries = append(entries, [p[0][0], p[0][1], e.spline]);
+    }
+    return entries;
+}
+
+// A part's outline seen from above, exactly: { outer, holes, exact }, as entries (nestEntries), the outer loop
+// counterclockwise and every hole through the part clockwise. The larger of the bottom's and the top's outlines is the
+// outline, when it holds the other; otherwise, or for a part without such faces, it is the part's rectangle.
+export function nestShape(context is Context, body is Query, flat is map) returns map
+{
+    const rectangle = { "outer" : [[0, 0, 0], [flat.w, 0, 0], [flat.w, flat.h, 0], [0, flat.h, 0]], "holes" : [], "exact" : false };
+    const levels = [nestLevelLoops(context, body, flat, true), nestLevelLoops(context, body, flat, false)];
+    const valid = [nestLevelValid(levels[0]), nestLevelValid(levels[1])];
+    if (!valid[0] && !valid[1])
+        return rectangle;
+    var at = valid[0] ? 0 : 1;
+    if (valid[0] && valid[1])
+    {
+        at = abs(levels[1][0].area) > abs(levels[0][0].area) ? 1 : 0;
+        const big = levels[at][0].bounds;
+        const small = levels[1 - at][0].bounds;
+        if (small.x0 < big.x0 - NEST_NEAR || small.y0 < big.y0 - NEST_NEAR || small.x1 > big.x1 + NEST_NEAR || small.y1 > big.y1 + NEST_NEAR)
+            return rectangle;
+    }
+    const loops = levels[at];
+    const other = valid[1 - at] ? levels[1 - at] : [];
+    var holes = [];
+    for (var i = 1; i < size(loops); i += 1)
+    {
+        // A hole goes through when the other side has one there too; the narrower of the two is what is free.
+        var hole = undefined;
+        for (var j = 1; j < size(other) && hole == undefined; j += 1)
+            if (nestLoopsOverlap(loops[i], other[j]))
+                hole = abs(other[j].area) < abs(loops[i].area) ? other[j] : loops[i];
+        if (hole != undefined)
+            holes = append(holes, nestEntries(hole, false));
+    }
+    return { "outer" : nestEntries(loops[0], true), "holes" : holes, "exact" : true };
+}
+
+// True when the part is the same either side up, so a layout may turn it over: no top face was picked, and every face lies
+// flat at its bottom or top or stands upright.
+export function nestUpAny(context is Context, item is map, body is Query, flat is map) returns boolean
+{
+    if (!isQueryEmpty(context, item.topFace))
+        return false;
+    const faces = qOwnedByBody(body, EntityType.FACE);
+    const planes = qGeometry(faces, GeometryType.PLANE);
+    for (var face in evaluateQuery(context, planes))
+    {
+        const p = evPlane(context, { "face" : face });
+        const nz = (flat.transform.linear * p.normal)[2];
+        const z = (flat.transform * p.origin)[2] / meter * 1e6;
+        if (abs(nz) > 1 - 1e-9 ? (abs(z) > NEST_SAME_THICKNESS && abs(z - flat.t) > NEST_SAME_THICKNESS) : abs(nz) > 1e-6)
+            return false;
+    }
+    var parameters = [];
+    for (var u in [0.1, 0.5, 0.9])
+        for (var v in [0.1, 0.5, 0.9])
+            parameters = append(parameters, vector(u, v));
+    for (var face in evaluateQuery(context, qSubtraction(faces, planes)))
+        for (var tangent in evFaceTangentPlanes(context, { "face" : face, "parameters" : parameters }))
+            if (abs((flat.transform.linear * tangent.normal)[2]) > 1e-6)
+                return false;
+    return true;
+}
+
+// ---- the text ----
+
+function nestSplineText(s is map) returns string
+{
+    var points = "";
+    for (var p in s.points)
+        points = points ~ (points == "" ? "" : ",") ~ nestMm(p[0]) ~ "," ~ nestMm(p[1]);
+    // The curve's own stretch of knots (from knot "degree" to the degree-th from the end) becomes 0 to 1: the same curve,
+    // and six decimals are enough. A periodic spline's helper knots then lie outside 0 to 1.
+    const a = s.knots[s.degree];
+    const b = s.knots[size(s.knots) - 1 - s.degree];
+    var knots = "";
+    for (var k in s.knots)
+        knots = knots ~ (knots == "" ? "" : ",") ~ nestDecimal((k - a) / (b - a), 6);
+    var weights = "";
+    for (var w in (s.weights == undefined ? [] : s.weights))
+        weights = weights ~ (weights == "" ? "" : ",") ~ nestDecimal(w, 6);
+    return "{\"degree\":" ~ s.degree ~ ",\"knots\":[" ~ knots ~ "],\"points\":[" ~ points ~ "]" ~ (weights == "" ? "" : ",\"weights\":[" ~ weights ~ "]") ~
+        (s.periodic ? ",\"periodic\":true" : "") ~ "}";
+}
+
+// Entries as flat x, y, edge values.
+function nestEntriesText(entries is array) returns string
+{
+    var text = "";
+    for (var e in entries)
+        text = text ~ (text == "" ? "" : ",") ~ nestMm(e[0]) ~ "," ~ nestMm(e[1]) ~ "," ~ (e[2] is number ? nestDecimal(e[2], 6) : nestSplineText(e[2]));
+    return "[" ~ text ~ "]";
+}
+
+// What a part was when exported: its size and footprint, compared again when the layout comes back.
+function nestCheck(flat is map, area is number) returns string
+{
+    return nestWhole(flat.w) ~ "," ~ nestWhole(flat.h) ~ "," ~ nestWhole(area);
+}
+
+// True when a part's box (micrometres) and footprint (hundredths of mm2) are what they were, within rounding: moving or
+// turning the source part upstream must not count as a change. An area of 0 or undefined is not compared.
+function nestSameSize(w, h, area, flat is map, now is number) returns boolean
+{
+    return w is number && h is number && abs(w - flat.w) <= NEST_TOLERANCE && abs(h - flat.h) <= NEST_TOLERANCE &&
+        (area == undefined || area == 0 || abs(area - now) <= max(2, area * 1e-6));
+}
+
+// A check from a layout ("w,h,area"), as numbers, or undefined.
+function nestReadCheck(check)
+{
+    if (!(check is string))
+        return undefined;
+    const found = match(check, "(-?[0-9]+),(-?[0-9]+),(-?[0-9]+)");
+    if (!found.hasMatch)
+        return undefined;
+    return mapArray([1, 2, 3], function(k) { return stringToNumber(found.captures[k]); });
+}
+
+/**
+ * The parts and the settings as JSON for a layout tool, format "nest-layout 3" (README.md): { text, checks, areas }.
+ * parts: { item, body, flat, lock } each, as from nestParts; ids: what each is called. Settings go out as set: the tool
+ * keeps the distance and the margin itself.
+ */
+export function nestExportText(context is Context, definition is map, parts is array, ids is array) returns map
+{
+    var text = "";
+    var checks = [];
+    var areas = [];
+    for (var i = 0; i < size(parts); i += 1)
+    {
+        const part = parts[i];
+        const shape = nestShape(context, part.body, part.flat);
+        const angles = nestAllowedAngles(part.lock);
+        const area = nestFootprint(context, part.body, part.flat);
+        areas = append(areas, area);
+        checks = append(checks, nestCheck(part.flat, area));
+        var holes = "";
+        for (var hole in shape.holes)
+            holes = holes ~ (holes == "" ? "" : ",") ~ nestEntriesText(hole);
+        text = text ~ (i == 0 ? "" : ",") ~ "{\"id\":\"" ~ ids[i] ~ "\",\"copies\":" ~ part.item.copies ~ ",\"w\":" ~ nestMm(part.flat.w) ~
+            ",\"h\":" ~ nestMm(part.flat.h) ~ ",\"t\":" ~ nestMm(part.flat.t) ~
+            ",\"up\":\"" ~ (nestUpAny(context, part.item, part.body, part.flat) ? "any" : "fixed") ~ "\"" ~
+            (angles == undefined ? "" : ",\"angles\":[" ~ angles[0] ~ "," ~ angles[1] ~ "]") ~ ",\"check\":\"" ~ checks[i] ~ "\"" ~
+            ",\"outline\":" ~ nestEntriesText(shape.outer) ~ (holes == "" ? "" : ",\"holes\":[" ~ holes ~ "]") ~ "}";
+    }
+    const settings = "{\"sheet\":{\"width\":" ~ nestMm(nestUm(definition.width)) ~ ",\"height\":" ~ nestMm(nestUm(definition.height)) ~
+        ",\"margin\":" ~ nestMm(nestUm(definition.margin)) ~ "},\"distance\":" ~ nestMm(nestUm(definition.distance)) ~
+        ",\"grain\":\"" ~ (definition.grain == NestGrain.HEIGHT ? "height" : "width") ~ "\"}";
+    return { "text" : "{\"format\":\"nest-layout 3\",\"units\":\"mm\",\"settings\":" ~ settings ~ ",\"parts\":[" ~ text ~ "]}",
+            "checks" : checks, "areas" : areas };
+}
+
+// The name each part goes by in the exported text and the layout: its own name, made unique. Only for
+// Export (editing logic): Onshape refuses getProperty while a feature rebuilds.
+function nestIds(context is Context, parts is array) returns array
+{
+    var ids = [];
+    var used = {};
+    for (var part in parts)
+    {
+        var name = getProperty(context, { "entity" : part.body, "propertyType" : PropertyType.NAME });
+        name = name is string && name != "" ? name : "Part";
+        name = replace(replace(name, "\"", "'"), "[\\\\\\x00-\\x1f]", "/");
+        var id = name;
+        for (var n = 2; used[id] != undefined; n += 1)
+            id = name ~ " (" ~ n ~ ")";
+        used[id] = true;
+        ids = append(ids, id);
+    }
+    return ids;
+}
+
+// The angles (degrees) a part may lie at: undefined for any.
+function nestAllowedAngles(lock is number)
+{
+    return lock == 0 ? undefined : (lock == 1 ? [0, 180] : [90, 270]);
+}
+
+// The area a part stands on (hundredths of mm2): its faces lying flat on the bottom. It changes with the
+// outline and with holes through the part, not with pockets.
+function nestFootprint(context is Context, body is Query, flat is map) returns number
+{
+    var area = 0 * meter ^ 2;
+    for (var face in evaluateQuery(context, qGeometry(qOwnedByBody(body, EntityType.FACE), GeometryType.PLANE)))
+    {
+        const p = evPlane(context, { "face" : face });
+        const normal = flat.transform.linear * p.normal;
+        if (normal[2] < -1 + 1e-9 && abs((flat.transform * p.origin)[2] / meter) < 1e-5)
+            area += evArea(context, { "entities" : face });
+    }
+    return round(area / millimeter ^ 2 * 100);
+}
+
+// The parts as JSON for a layout tool, and their sizes as exported: { text, sizes }.
+export function nestExport(context is Context, definition is map) returns map
+{
+    var parts = [];
+    for (var item in nestItems(context, definition).items)
+    {
+        const flat = nestFlat(context, item);
+        if (flat.error == undefined)
+            parts = append(parts, { "item" : item, "body" : evaluateQuery(context, item.part)[0], "flat" : flat, "lock" : nestLock(item, definition.grain) });
+    }
+    const ids = nestIds(context, parts);
+    const exported = nestExportText(context, definition, parts, ids);
+    var sizes = [];
+    for (var i = 0; i < size(parts); i += 1)
+        sizes = append(sizes, { "exportedId" : ids[i], "exportedPart" : parts[i].body, "exportedW" : parts[i].flat.w, "exportedH" : parts[i].flat.h,
+                    "exportedArea" : exported.areas[i] });
+    return { "text" : exported.text, "sizes" : sizes };
+}
+
+/**
+ * Fills "Exported parts" when Export is pressed.
+ */
+export function nestExternalEditLogic(context is Context, id is Id, oldDefinition is map, definition is map, isCreating is boolean,
+    specifiedParameters is map, hiddenQueries is Query, clickedButton is string) returns map
+{
+    if (clickedButton != "exportParts")
+        return definition;
+    const exported = nestExport(context, definition);
+    // The box holds 100,000 characters: a longer export leaves it empty, and the feature says so (Sheet layout has no limit).
+    definition.forTool = length(exported.text) <= 100000 ? exported.text : "";
+    definition.exported = exported.sizes;
+    return definition;
+}
+
+function nestNumber(value, what is string) returns number
+{
+    if (!(value is number) || abs(value) > 1e9)
+        throw regenError("In the layout, " ~ what ~ " needs to be a number.", ["layout"]);
+    return value;
+}
+
+// The layout's JSON: its list of placements, and the settings it was made for when it says.
+export function nestParseLayout(text is string) returns map
+{
+    var data = undefined;
+    try silent
+    {
+        data = parseJson(text);
+    }
+    if (data == undefined)
+        throw regenError("The layout is not valid JSON. Paste the layout tool's whole answer.", ["layout"]);
+    const list = data is array ? data : (data is map ? data.placements : undefined);
+    if (!(list is array))
+        throw regenError("The layout needs a \"placements\" list.", ["layout"]);
+    return { "placements" : list, "settings" : data is map ? data.settings : undefined };
+}
+
+// True when the layout says it was made for other settings than the dialog's.
+function nestOtherSettings(definition is map, settings) returns boolean
+{
+    if (!(settings is map))
+        return false;
+    const near = function(value, length) { return value is number && abs(value * 1000 - nestUm(length)) <= NEST_TOLERANCE; };
+    const sheet = settings.sheet is map ? settings.sheet : {};
+    return !(near(sheet.width, definition.width) && near(sheet.height, definition.height) && near(sheet.margin, definition.margin) &&
+            near(settings.distance, definition.distance));
+}
+
+/**
+ * A parsed layout (nestParseLayout) as placements for nestPlace: { placements, changed, otherSettings }. ids: what each
+ * part is called. areas: each part's footprint now, or undefined to skip the checks; a placement whose "check" is
+ * missing or differs (nestSameSize) is left out and its id listed in "changed". Throws for a layout that cannot be read.
+ */
+export function nestLayoutPlacements(context is Context, definition is map, layout is map, parts is array, ids is array, areas) returns map
+{
+    var index = {};
+    for (var i = 0; i < size(parts); i += 1)
+        index[ids[i]] = i;
+    var used = {};
+    var next = makeArray(size(parts), 0);
+    var placements = [];
+    var changed = [];
+    for (var e in layout.placements)
+    {
+        if (!(e is map) || !(e.id is string))
+            throw regenError("Every placement in the layout needs an \"id\".", ["layout"]);
+        const i = index[e.id];
+        if (i == undefined)
+            throw regenError("The layout places \"" ~ e.id ~ "\", which is not one of the parts. Export again.", ["layout"]);
+        const part = parts[i];
+        var copy = e.copy;
+        if (copy == undefined)
+        {
+            while (used[e.id ~ "/" ~ next[i]] == true)
+                next[i] += 1;
+            copy = next[i];
+        }
+        if (!(copy is number) || copy < 0 || copy != round(copy) || copy >= part.item.copies)
+            throw regenError("The layout places copy " ~ copy ~ " of \"" ~ e.id ~ "\", which has " ~ part.item.copies ~
+                        (part.item.copies == 1 ? " copy" : " copies") ~ ", numbered from 0.", ["layout"]);
+        if (used[e.id ~ "/" ~ copy] == true)
+            throw regenError("The layout places copy " ~ copy ~ " of \"" ~ e.id ~ "\" twice.", ["layout"]);
+        used[e.id ~ "/" ~ copy] = true;
+        const before = nestReadCheck(e.check);
+        if (areas != undefined && (before == undefined || !nestSameSize(before[0], before[1], before[2], part.flat, areas[i])))
+        {
+            if (!isIn(e.id, changed))
+                changed = append(changed, e.id);
+            continue;
+        }
+        const sheet = e.sheet == undefined ? 0 : nestNumber(e.sheet, "\"sheet\"");
+        if (sheet < 0 || sheet != round(sheet))
+            throw regenError("In the layout, \"sheet\" counts from 0.", ["layout"]);
+        const x = nestNumber(e.x, "\"x\"");
+        const y = nestNumber(e.y, "\"y\"");
+        const angle = e.angle == undefined ? 0 : nestNumber(e.angle, "\"angle\"");
+        const allowed = nestAllowedAngles(part.lock);
+        if (allowed != undefined)
+        {
+            const a = angle - 180 * floor(angle / 180 + 1e-9);
+            if (abs(a - allowed[0]) > 1e-6 && abs(a - allowed[0] - 180) > 1e-6)
+                throw regenError("\"" ~ e.id ~ "\" keeps its grain, so it may only lie at " ~ allowed[0] ~ " or " ~ allowed[1] ~ " degrees.", ["layout"]);
+        }
+        if (e.flip != undefined && !(e.flip is boolean))
+            throw regenError("In the layout, \"flip\" is true or false.", ["layout"]);
+        if (e.flip == true && !nestUpAny(context, part.item, part.body, part.flat))
+            throw regenError("\"" ~ e.id ~ "\" has a side that has to face up, so it cannot be turned over.", ["layout"], part.body);
+        placements = append(placements, { "placedPart" : part.body, "copy" : copy, "sheet" : sheet, "x" : x * 1000, "y" : y * 1000,
+                    "angle" : angle * 1000, "w" : part.flat.w, "h" : part.flat.h, "lock" : part.lock, "flip" : e.flip == true });
+    }
+    return { "placements" : placements, "changed" : changed, "otherSettings" : nestOtherSettings(definition, layout.settings) };
+}
+
+// The pasted layout as placements for nestPlace (Nest's External tab). Parts changed since Export are an error.
+export function nestReadLayout(context is Context, definition is map, parts is array) returns array
+{
+    const layout = nestParseLayout(definition.layout);
+    // Which part each id stands for. Export stored the parts with their ids: Onshape does not let a
+    // feature read part names while it rebuilds.
+    var ids = makeArray(size(parts), undefined);
+    var exported = makeArray(size(parts), undefined);
+    for (var e in definition.exported)
+    {
+        const found = e.exportedPart == undefined ? [] : evaluateQuery(context, e.exportedPart);
+        for (var i = 0; i < size(parts); i += 1)
+            if (size(found) > 0 && found[0] == parts[i].body && ids[i] == undefined)
+            {
+                ids[i] = e.exportedId;
+                exported[i] = e;
+            }
+    }
+    // Parts new or changed since the export: the layout was made for other shapes.
+    var changed = [];
+    var names = "";
+    for (var i = 0; i < size(parts); i += 1)
+    {
+        const before = exported[i];
+        if (before == undefined || !nestSameSize(before.exportedW, before.exportedH, before.exportedArea, parts[i].flat,
+                    before.exportedArea == undefined || before.exportedArea == 0 ? 0 : nestFootprint(context, parts[i].body, parts[i].flat)))
+        {
+            changed = append(changed, parts[i].body);
+            if (ids[i] != undefined)
+                names = names ~ (names == "" ? "" : ", ") ~ "\"" ~ ids[i] ~ "\"";
+        }
+    }
+    if (size(changed) > 0)
+        throw regenError((size(changed) == 1 ? "A part is" : size(changed) ~ " parts are") ~ " new or changed since Export" ~ (names == "" ? "" : ": " ~ names) ~
+                    ". Export and lay out again.", ["layout"], qUnion(changed));
+    const placed = nestLayoutPlacements(context, definition, layout, parts, ids, undefined);
+    if (placed.otherSettings)
+        throw regenError("The layout was made for another sheet or distance. Export and lay out again.", ["layout"]);
+    return placed.placements;
+}

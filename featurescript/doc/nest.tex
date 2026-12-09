@@ -1,0 +1,64 @@
+% One-page sheet for the Nest feature. Build: lualatex nest.tex
+\documentclass[11pt]{article}
+\usepackage[paperwidth=210mm,paperheight=148mm,margin=17mm,top=12mm,bottom=10mm]{geometry}
+\usepackage{fontspec,xcolor,tikz,tabularx,enumitem,titlesec,booktabs}
+\usepackage[hidelinks]{hyperref}
+\setmainfont{Open Sans}
+\definecolor{accent}{HTML}{1F5FA8}
+\definecolor{parta}{HTML}{5B8FD6}
+\definecolor{partb}{HTML}{E08A3C}
+\definecolor{sheet}{HTML}{F1E6D3}
+\setlength{\parindent}{0pt}
+\pagestyle{empty}
+\titleformat{\section}{\color{accent}\bfseries\large}{}{0pt}{}
+\titlespacing{\section}{0pt}{13pt}{5pt}
+\setlist{nosep,leftmargin=6mm,itemsep=4pt}
+\hyphenpenalty=10000
+\newcommand{\ui}[1]{\textbf{#1}}
+% The side plate, low corner at the origin (mm), and its holes; #1 = colour, #2 = radius of the big hole
+\newcommand{\plate}[2]{%
+  \draw[fill=#1,draw=black!70,line width=.4pt,even odd rule]
+    (0,0) -- (594.216,0) arc[start angle=-90,end angle=60,radius=24.2875]
+    -- (404.633,161.788) arc[start angle=60,end angle=90,radius=32]
+    -- (222.2,166.075) arc[start angle=270,end angle=180,radius=50]
+    -- (172.2,300.8875) -- (0,300.8875) -- cycle
+    (108.2,141.7875) circle[radius=#2] (285.7,141.7875) circle[radius=14.2875]
+    (390.7,141.7875) circle[radius=14.2875] (503.283,76.7875) circle[radius=14.2875]
+    (594.216,24.2875) circle[radius=14.2875];}
+\newcommand{\board}{\draw[fill=sheet,draw=black!60] (0,0) rectangle (1000,600);}
+\begin{document}
+{\color{accent}\fontsize{28}{30}\selectfont\bfseries Nest}\quad
+{\large An Onshape feature that lays flat parts on sheets, ready for CAM}
+
+\vspace{2pt}{\color{accent}\rule{\linewidth}{1.2pt}}
+
+\vspace{4pt}
+\begin{center}
+\begin{tikzpicture}[x=.0052cm,y=.0052cm]
+  \begin{scope}\board\begin{scope}[shift={(9,9)}]\plate{parta}{32}\end{scope}\end{scope}
+  \begin{scope}[shift={(1060,0)}]\board\begin{scope}[shift={(9,9)}]\plate{partb}{14.2875}\end{scope}\end{scope}
+  \begin{scope}[shift={(2260,0)}]\board\begin{scope}[shift={(9,9)}]\plate{parta}{32}\end{scope}
+    \begin{scope}[shift={(871.616,309.888)},rotate=180]\plate{partb}{14.2875}\end{scope}\end{scope}
+  \node[anchor=north] at (1030,-20) {\ui{Fit by outline off:} 2 sheets};
+  \node[anchor=north] at (2760,-20) {\ui{Fit by outline on:} 1 sheet};
+\end{tikzpicture}
+\end{center}
+
+\vspace{6pt}
+\begin{enumerate}
+  \item \ui{Derive} your parts into a new Part Studio.
+  \item Add \ui{Nest}, pick parts or a thickness, set the sheet and the distance, press \ui{Nest}.
+  \item Use that Part Studio in CAM.
+\end{enumerate}
+
+\vspace{8pt}
+\begin{itemize}
+  \item Changed a part? Press \ui{Nest} again. Until then nothing moves, unless a part no longer fits.
+  \item Parts that don't fit end up left of the sheets.
+  \item One thickness per Nest. Add another Nest for the next.
+  \item Largest flat face goes down. Pick a top face to flip a part.
+  \item Parts turn by 90° only and don't go inside holes.
+  \item Too slow? Turn off \ui{Fit by outline}.
+  \item Tighter, any angle, flips? \ui{External}: \ui{Export}, open the \ui{Link} (\href{https://itsjupiter21.github.io/nest-pack/}{nest-pack}), paste the layout back.
+\end{itemize}
+\end{document}
