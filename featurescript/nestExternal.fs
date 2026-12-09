@@ -158,28 +158,21 @@ function nestLoopOf(chain is array) returns map
     return { "edges" : chain, "polygon" : polygon, "area" : area, "bounds" : bounds };
 }
 
-// The loops of the faces lying flat at the bottom (or the top) of a part, largest first, or undefined when there are no such
-// faces or their edges do not close into loops.
-function nestLevelLoops(context is Context, body is Query, flat is map, bottom is boolean)
+// Edges seen from above in the flat frame, each as nestFlatEdge gives it, its kind read from its geometry.
+export function nestFlatEdges(context is Context, edges is Query, transform is Transform) returns array
 {
-    var faces = [];
-    for (var face in evaluateQuery(context, qGeometry(qOwnedByBody(body, EntityType.FACE), GeometryType.PLANE)))
-    {
-        const p = evPlane(context, { "face" : face });
-        const nz = (flat.transform.linear * p.normal)[2];
-        const z = (flat.transform * p.origin)[2] / meter * 1e6;
-        if (bottom ? (nz < -1 + 1e-9 && abs(z) < NEST_SAME_THICKNESS) : (nz > 1 - 1e-9 && abs(z - flat.t) < NEST_SAME_THICKNESS))
-            faces = append(faces, face);
-    }
-    if (size(faces) == 0)
-        return undefined;
-    const edges = qAdjacent(qUnion(faces), AdjacencyType.EDGE, EntityType.EDGE);
     const lines = evaluateQuery(context, qGeometry(edges, GeometryType.LINE));
     const arcs = evaluateQuery(context, qUnion([qGeometry(edges, GeometryType.ARC), qGeometry(edges, GeometryType.CIRCLE)]));
     var all = [];
     for (var edge in evaluateQuery(context, edges))
-        all = append(all, nestFlatEdge(context, edge, flat.transform, isIn(edge, lines) ? "line" : (isIn(edge, arcs) ? "arc" : "curve")));
-    // Edges joined end to end. "at" holds the open edges' ends by point key: [edge, 0 for its start or 1 for its end].
+        all = append(all, nestFlatEdge(context, edge, transform, isIn(edge, lines) ? "line" : (isIn(edge, arcs) ? "arc" : "curve")));
+    return all;
+}
+
+// Flat edges (nestFlatEdges) joined end to end into loops (nestLoopOf), largest first, or undefined when an end is open.
+export function nestChainLoops(all is array)
+{
+    // "at" holds the open edges' ends by point key: [edge, 0 for its start or 1 for its end].
     var at = {};
     for (var i = 0; i < size(all); i += 1)
         if (!all[i].closed)
@@ -221,8 +214,26 @@ function nestLevelLoops(context is Context, body is Query, flat is map, bottom i
     return sort(loops, function(a, b) { return abs(b.area) - abs(a.area); });
 }
 
+// The loops of the faces lying flat at the bottom (or the top) of a part, largest first, or undefined when there are no such
+// faces or their edges do not close into loops.
+function nestLevelLoops(context is Context, body is Query, flat is map, bottom is boolean)
+{
+    var faces = [];
+    for (var face in evaluateQuery(context, qGeometry(qOwnedByBody(body, EntityType.FACE), GeometryType.PLANE)))
+    {
+        const p = evPlane(context, { "face" : face });
+        const nz = (flat.transform.linear * p.normal)[2];
+        const z = (flat.transform * p.origin)[2] / meter * 1e6;
+        if (bottom ? (nz < -1 + 1e-9 && abs(z) < NEST_SAME_THICKNESS) : (nz > 1 - 1e-9 && abs(z - flat.t) < NEST_SAME_THICKNESS))
+            faces = append(faces, face);
+    }
+    if (size(faces) == 0)
+        return undefined;
+    return nestChainLoops(nestFlatEdges(context, qAdjacent(qUnion(faces), AdjacencyType.EDGE, EntityType.EDGE), flat.transform));
+}
+
 // True when the first loop holds all the others.
-function nestLevelValid(loops) returns boolean
+export function nestLevelValid(loops) returns boolean
 {
     if (loops == undefined || size(loops) == 0)
         return false;
@@ -255,7 +266,7 @@ function nestBulge(a is array, m is array, b is array) returns number
 
 // A loop as entries [x, y, edge] (micrometres): each starts a piece that runs to the next entry's point, or back to its own
 // for a loop of one piece. edge is 0 for a straight piece, a bulge for an arc, or a B-spline map. Counterclockwise or not.
-function nestEntries(loop is map, counterclockwise is boolean) returns array
+export function nestEntries(loop is map, counterclockwise is boolean) returns array
 {
     var chain = loop.edges;
     if ((loop.area > 0) != counterclockwise)
@@ -360,7 +371,7 @@ function nestSplineText(s is map) returns string
 }
 
 // Entries as flat x, y, edge values.
-function nestEntriesText(entries is array) returns string
+export function nestEntriesText(entries is array) returns string
 {
     var text = "";
     for (var e in entries)

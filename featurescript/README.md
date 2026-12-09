@@ -19,6 +19,7 @@ One Feature Studio per file, each a tab of the same name in Nest's document, imp
 | `nestPlace.fs` | Applying stored placements; parking what no longer fits |
 | `nestExternal.fs` | The External tab: export and layout reading (Nest and Sheet layout) |
 | `sheetLayout.fs` | The Sheet layout feature |
+| `plateOutline.fs` | The Plate outline feature (one face, exactly, for page tools) |
 
 Uploading: leaves first (`nestCommon.fs`, `nestRects.fs`, ...), putting each new microversion into the import lines of
 the files that import it, then those.
@@ -167,6 +168,26 @@ has the same parts and sheet settings as Nest, plus *Layout*, and no buttons. It
   the distance between parts (the tool keeps it). Problems are warnings, never errors (an error would undo the export):
   the part is parked left of the sheets, or for a layout that cannot be read nothing moves.
 
+## Plate outline
+
+`plateOutline.fs` writes one flat face of a solid out exactly, with the External tab's outline reader, for a tool that
+works on the Onshape page and can read a Part Studio's variables but has no API (a pocketing tool, for one). It makes
+no geometry, so the face keeps its id for the features after it (a rib sketch on it, a lightening feature). On every
+rebuild it writes the variable `#plateOutline`; an edge loop that doesn't close is an error, and then nothing is
+written.
+
+    {"format":"plate-outline 1","units":"mm","origin":[x,y,z],"x":[x,y,z],"normal":[x,y,z],"t":6,
+     "front":false,"flatBack":true,"outline":[...entries],"holes":[[...entries],...]}
+
+- `origin` (mm, world) and `x` (unit) are the face's plane's; `normal` (unit) points out of the plate. The entries are
+  in that frame (y = normal x x), in mm, so the plate lies at z <= 0.
+- `outline` and `holes` are entries as in the External tab's format: x, y, then 0 for a straight piece, a bulge for an
+  arc, or a spline map. The outline runs counterclockwise, the holes clockwise. Holes are every inner loop of the face:
+  through holes, and the mouths of pockets and blind holes on it.
+- `t`: how deep the solid goes behind the face (its extent along the normal). `front`: some of the solid stands in
+  front of the face's plane (the face is a pocket floor or a step, not the plate's top). `flatBack`: a flat face
+  looking the other way sits at depth `t`.
+
 ## Local test
 
     fsrun run tests/nest-test.fs --import-root . --step /tmp/nest.step                  # layout, pocket side
@@ -182,6 +203,7 @@ has the same parts and sheet settings as Nest, plus *Layout*, and no buttons. It
     fsrun run tests/nest-test.fs --import-root . --entry sheet --steps 900000000      # flip, settings echo, Sheet layout
     fsrun run tests/nest-test.fs --import-root . --entry splines --steps 900000000    # exact splines (needs evApproximateBSplineCurve)
     fsrun run tests/nest-test.fs --import-root . --entry sean --steps 900000000 --step /tmp/nest.step     # Sean's plates
+    fsrun run tests/plate-outline-test.fs --import-root .                               # Plate outline
 
 Sean's plates come from `tests/data/sean-plates.step` through `tests/step_plates.py` (any flat plates from an Onshape
 STEP export: `python3 -I tests/step_plates.py <file.step> <PREFIX> <out.fs>`).
