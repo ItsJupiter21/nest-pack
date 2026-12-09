@@ -154,6 +154,11 @@ async def steps(browser, url, export, seconds):
           !links.some((l) => l.startsWith('https://cad.onshape.com/documents/'))) return false;
       return (await Promise.all(own.map((f) => fetch(f).then((r) => r.ok)))).every(Boolean); })()""")
     await browser.js("(() => { window.blocked = []; document.addEventListener('securitypolicyviolation', e => blocked.push(e.violatedDirective + ' ' + e.blockedURI)); return true; })()")
+    await browser.js("(() => { document.getElementById('nestdemo').click(); return true; })()")
+    demo = await wait_for(browser, CHECK, 120)
+    yield "the demo loads, with part names, and nests", (bool(demo) and demo.get("type") != "timeout" and demo["problems"] == []
+        and await browser.js("JSON.parse(document.getElementById('nestin').value).parts.every((p) => /[A-Za-z]/.test(p.id))"))
+    await browser.js("(() => { document.getElementById('neststop').click(); return true; })()")
     await browser.js(paste("hello"))
     yield "text that is not an export: a message", await browser.js(
         "!document.getElementById('nestproblem').hidden && document.getElementById('nestcard').hidden")

@@ -47,6 +47,7 @@ h1, .big { font-weight: 700; line-height: 1.2; margin: 0; }
 p { margin: 0 0 .6rem; }
 .small { font-size: .9rem; color: var(--soft); }
 a { color: inherit; }
+.linkish { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 :focus-visible { outline: 3px solid var(--text); outline-offset: 3px; border-radius: .2rem; }
 
 header { background: var(--card); border-bottom: 1px solid var(--line); }

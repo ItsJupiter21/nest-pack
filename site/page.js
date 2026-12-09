@@ -146,6 +146,19 @@ function start() {
 }
 
 $("nestgo").addEventListener("click", start);
+// The demo: a robot's plates, as Nest exports them.
+$("nestdemo").addEventListener("click", async () => {
+  try {
+    const response = await fetch(new URL("demo.json", import.meta.url));
+    if (!response.ok) throw new Error(response.statusText);
+    $("nestin").value = (await response.text()).trim();
+  } catch {
+    $("nestproblem").textContent = "The demo could not be loaded.";
+    $("nestproblem").hidden = false;
+    return;
+  }
+  start();
+});
 $("neststop").addEventListener("click", () => {
   stopNesting();
   ended = "Stopped.";
