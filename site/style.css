@@ -55,7 +55,6 @@ header h1 { font-size: 1.8rem; }
 header p { margin: 0; color: var(--soft); }
 
 main { padding-top: 1.2rem !important; }
-.note { border-left: 5px solid var(--accent); padding: .1rem 0 .1rem .8rem; margin-bottom: 1.2rem; }
 
 .button { display: inline-block; border: 0; border-radius: .5rem; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 700;
   padding: .7rem 1.3rem; text-decoration: none; overflow-wrap: anywhere; cursor: pointer; }
