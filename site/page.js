@@ -47,13 +47,11 @@ function showState() {
   else {
     const placed = best.layout.placements.length;
     head = `${placed === total ? "All" : `${placed} of`} ${plural(total, "part")} on ${plural(best.sheets, "sheet")}`;
-    if (best.use) {
-      head += `, ${best.sheets === 1 ? "parts cover" : "the last one"} ${Math.round(best.use.covered * 100)}%` +
-        (best.sheets === 1 ? "" : " covered") + ` (${Math.round(best.use.free)} mm free at the right)`;
-    }
   }
   $("nesthead").textContent = head;
-  $("neststate").textContent = `${plural(tries, "try", "tries")} in ${seconds} s. ` +
+  const use = best && best.use ?
+    `${best.sheets === 1 ? "Sheet" : "Last sheet"} ${Math.round(best.use.covered * 100)}% full, ${Math.round(best.use.free)} mm free. ` : "";
+  $("neststate").textContent = use + `${plural(tries, "try", "tries")} in ${seconds} s. ` +
     (ended || "Press Stop when result is adequate.");
   $("nestcard").classList.toggle("finished", !!ended);
   $("neststop").hidden = !!ended;
