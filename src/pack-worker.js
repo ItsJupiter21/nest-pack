@@ -8,17 +8,22 @@ let ports = [];
 const jobs = new Map();
 let nextJob = 0;
 
-// With 3 helpers or more, the last third work only for the finer levels and the rest only for the search, so neither
-// waits behind the other's jobs (a finer one takes several times as long). A broken helper's share goes to the others.
+// With 3 helpers or more, the last third are kept for the finer levels while any finer job is out, so neither waits
+// behind the other's jobs (a finer one takes several times as long); otherwise the search uses them too. A broken
+// helper's share goes to the others.
+let fineOut = 0;
 function nfp(A, B, level = 0) {
   const live = ports.filter(Boolean);
   if (!live.length) return Promise.resolve(outerNfp(A, B));
   const fine = ports.length >= 3 ? Math.ceil(ports.length / 3) : 0;
-  const mine = live.filter((p) => (ports.indexOf(p) >= ports.length - fine) === (level > 0));
+  const isFine = (p) => ports.indexOf(p) >= ports.length - fine;
+  const mine = level > 0 ? live.filter(isFine) : fineOut ? live.filter((p) => !isFine(p)) : live;
   const pool = mine.length ? mine : live;
   const job = nextJob++;
   const at = ports.indexOf(pool[job % pool.length]);
-  return new Promise((done) => {
+  if (level > 0) fineOut++;
+  return new Promise((resolve) => {
+    const done = (r) => { if (level > 0) fineOut--; resolve(r); };
     jobs.set(job, { A, B, done, at });
     ports[at].postMessage({ job, A, B });
   });

@@ -55,6 +55,19 @@ test("coarse search, finer placing: layouts come from the finer levels too, and 
   assert.deepEqual(checkLayout(data, result.best.layout).missing, []);
 });
 
+test("finer placing waits for the search to settle, and is done before stopping", async () => {
+  const data = parsed(fromV2(fixture("sample-export.json")));
+  const seen = [];
+  let tries = 0;
+  await pack(data, {
+    maxTries: 20, settleMs: 1e9, levels: [2, 0.5],
+    onProgress: (p) => { tries = p.tries; },
+    onBest: (b) => seen.push({ tolerance: b.tolerance, tries }),
+  });
+  assert.ok(seen.every((b) => b.tolerance === 2 || b.tries >= 20), "nothing finer before the search stopped");
+  assert.ok(seen.some((b) => b.tolerance === 0.5), "the best order placed finer at the end");
+});
+
 test("one level: tolerance alone", async () => {
   const data = parsed(exportOf([lPart({ copies: 3 })]));
   const bests = [];
