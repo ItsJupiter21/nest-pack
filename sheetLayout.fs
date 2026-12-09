@@ -6,11 +6,13 @@ import(path : "0e202c45ef96bed868390e43", version : "45aadac1a3ef50e3a4c09e72");
 import(path : "cc919496b674304a85e9a0a4", version : "84d1b1ebcd1b679485617945"); // nestExternal.fs
 
 // Sheet layout: Nest's External tab on its own, for layout tools that work through Onshape's API. On every rebuild it
-// writes the parts and the settings (format "nest-layout 3", README.md) into an attribute on the parts, and applies the
-// layout a tool wrote into "Layout". It never packs and has no buttons, so it stays quick; it does not measure the
-// distance between parts either (the tool keeps it), only that parts lie inside the margins and are as exported.
+// writes the parts and the settings (format "nest-layout 3", README.md) into an attribute on the parts, and into the
+// variable #sheetLayout to look at, and applies the layout a tool wrote into "Layout". It never packs and has no
+// buttons, so it stays quick; it does not measure the distance between parts either (the tool keeps it), only that
+// parts lie inside the margins and are as exported.
 
 export const SHEET_LAYOUT_ATTRIBUTE = "nestSheetLayout";
+export const SHEET_LAYOUT_VARIABLE = "sheetLayout";      // the export again, to look at in the Variable table
 
 annotation { "Feature Type Name" : "Sheet layout",
         "Feature Type Description" : "Puts flat parts where a layout tool says. The tool reads the parts from this feature and writes the layout back; " ~
@@ -68,6 +70,8 @@ export const sheetLayout = defineFeature(function(context is Context, id is Id, 
         for (var i = 0; i < size(parts); i += 1)
             setAttribute(context, { "entities" : parts[i].body, "name" : SHEET_LAYOUT_ATTRIBUTE,
                         "attribute" : i == 0 ? { "feature" : id[0], "id" : ids[i], "export" : exported.text } : { "feature" : id[0], "id" : ids[i] } });
+        // For people: the same text as a variable, #sheetLayout, to read in the Variable table.
+        setVariable(context, SHEET_LAYOUT_VARIABLE, exported.text);
         if (problem != "")
         {
             const placing = getFeatureWarning(context, id);

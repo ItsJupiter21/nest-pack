@@ -1168,6 +1168,7 @@ export function sheet()
         check(found.count == 3 && found.parsed.format == "nest-layout 3" && size(found.parsed.parts) == 3 && found.parsed.settings.distance == 7,
             "sheet layout: the export is on the parts");
         check(found.parsed.parts[0].id == "1" && found.parsed.parts[2].copies == 3 && found.parsed.parts[2].up == "any", "sheet layout: ids are the list's order");
+        check(parseJson(getVariable(c, SHEET_LAYOUT_VARIABLE)) == found.parsed, "sheet layout: the export is also the variable #sheetLayout");
         check(boxOf(c, s.t[2]) == before, "sheet layout: without a layout nothing moves");
         for (var p in found.parsed.parts)
             checks[p.id] = p.check;

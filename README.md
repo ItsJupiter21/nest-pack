@@ -160,6 +160,8 @@ has the same parts and sheet settings as Nest, plus *Layout*, and no buttons. It
   A tool reads them with one call to the FeatureScript evaluate endpoint, returning
   `getAttributes(context, { "entities" : qHasAttribute("nestSheetLayout") })`, and maps ids to part ids through the
   bodies the attributes sit on.
+- The same text is also the variable `#sheetLayout`, to look at in the Variable table (with two Sheet layouts in one
+  Part Studio, the later one's). Tools read the attribute, not the variable.
 - The tool writes its layout into the feature's `layout` parameter. Each placement needs the part's `check`.
 - Then it moves the parts there. It only checks what is cheap: ids, copies, checks, the margins. It does not measure
   the distance between parts (the tool keeps it). Problems are warnings, never errors (an error would undo the export):
