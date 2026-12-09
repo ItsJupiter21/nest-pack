@@ -1,4 +1,4 @@
-// node test/browser-run.js : runs startNesting in headless Chromium (real module workers and MessagePorts) and checks
+// node test/browser-run.js [factory] : runs startNesting in headless Chromium (real module workers and MessagePorts) and checks
 // what comes back. Needs chromium-browser.
 import http from "node:http";
 import fs from "node:fs";
@@ -18,8 +18,9 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const port = server.address().port, debug = port + 1;
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "nest-pack-"));
+const query = process.argv[2] === "factory" ? "?factory" : "";
 const browser = spawn("chromium-browser", ["--headless=new", `--remote-debugging-port=${debug}`, `--user-data-dir=${profile}`,
-  "--no-first-run", "--disable-gpu", `http://127.0.0.1:${port}/test/browser.html`], { stdio: "ignore" });
+  "--no-first-run", "--disable-gpu", `http://127.0.0.1:${port}/test/browser.html${query}`], { stdio: "ignore" });
 let bad = 1;
 try {
   let page;

@@ -54,7 +54,7 @@ export async function pack(data, options = {}) {
   const { onBest = () => {}, onProgress = () => {}, quietMs = QUIET, maxTries = Infinity, shouldStop = () => false } = options;
   const levels = options.levels ?? (options.tolerance !== undefined ? [options.tolerance] : LEVELS);
   const random = seededRandom(options.seed ?? JSON.stringify(data));
-  const work = options.nfp || ((A, B) => Promise.resolve(outerNfp(A, B)));
+  const work = options.nfp || (options.run ? (A, B) => options.run("nfp", { A, B }) : (A, B) => Promise.resolve(outerNfp(A, B)));
   const config = { clipperScale: SCALE, populationSize: 10, mutationRate: 10, rotations: 4, earlierSheets: options.earlierSheets ?? EARLIER_SHEETS };
   const sh = data.settings.sheet, half = data.settings.distance / 2;
   // Parts grow by half the distance, so the sheet's usable area grows by that much too: then the real outline ends

@@ -6,22 +6,32 @@ export { checkLayout, lastSheetUse, place, gap, gapEveryPiece, area, box, MAX_LA
 export { pack, QUIET, LEVELS, EARLIER_SHEETS } from "./packer.js";
 export { svg } from "./draw.js";
 
+/** The host API's version: what README.md "Stable API" promises. Bumped only when that changes. */
+export const API_VERSION = 1;
+
 /**
- * Packs a parsed export in web workers: one runs the genetic algorithm, `helpers` more work out no-fit polygons
- * (default: the cores but one). Callbacks: onBest({ layout, sheets, tries, tooBig }), onProgress({ tries,
- * rejected }). Gives { stop(), done }: done resolves with the last best ({ layout, sheets, tooBig, tries, stopped,
- * none }) when the packing stops by itself or stop() is called, and rejects when the worker breaks.
+ * Packs a parsed export in web workers. Options:
+ *   onBest({ layout, sheets, tries, tooBig }) for every better layout (each has passed checkLayout);
+ *   onProgress({ tries, rejected }); quietMs: stop after this long without a better layout; seed: see README;
+ *   workers: how many workers in all (default: the cores; hosts that share the page should use fewer), helpers: the
+ *     older way to say it (workers - 1);
+ *   createWorker: () => Worker, for hosts whose bundler builds workers itself: a Worker of nest-pack's one worker file
+ *     ("nest-pack/worker"). Default: that file, next to this one.
+ * Gives { stop(), done }: done resolves with the last best ({ layout, sheets, tooBig, tries, stopped, none }) when the
+ * packing stops by itself or stop() is called, and rejects when a worker breaks the run.
  */
-export function startNesting(data, { onBest, onProgress, quietMs, helpers, seed } = {}) {
+export function startNesting(data, { onBest, onProgress, quietMs, seed, workers, helpers, createWorker } = {}) {
   const cores = (typeof navigator !== "undefined" && navigator.hardwareConcurrency) || 4;
-  const count = helpers ?? Math.max(1, cores - 1);
-  const main = new Worker(new URL("./pack-worker.js", import.meta.url), { type: "module" });
+  const total = workers ?? (helpers !== undefined ? helpers + 1 : Math.max(2, cores));
+  const count = Math.max(0, Math.floor(total) - 1);
+  const make = createWorker || (() => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }));
+  const main = make();
   const helperWorkers = [];
   const ports = [];
   for (let i = 0; i < count; i++) {
-    const helper = new Worker(new URL("./nfp-worker.js", import.meta.url), { type: "module" });
+    const helper = make();
     const channel = new MessageChannel();
-    helper.postMessage({ port: channel.port1 }, [channel.port1]);
+    helper.postMessage({ role: "helper", port: channel.port1 }, [channel.port1]);
     helper.onerror = () => {
       helper.terminate();
       main.postMessage({ type: "lost", helper: i });
@@ -50,7 +60,7 @@ export function startNesting(data, { onBest, onProgress, quietMs, helpers, seed 
     end();
     fail(new Error(event.message || "The packing worker failed"));
   };
-  main.postMessage({ data, quietMs, seed, ports }, ports);
+  main.postMessage({ role: "main", data, quietMs, seed, ports }, ports);
   return {
     done,
     stop() {

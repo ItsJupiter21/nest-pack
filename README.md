@@ -71,9 +71,11 @@ const run = startNesting(data, { onBest: ({ layout, sheets }) => show(layout), q
 // run.stop() whenever; run.done resolves with { layout, sheets, tooBig, tries, stopped, none }.
 ```
 
-- `startNesting(data, { onBest, onProgress, quietMs, helpers, seed })`: the page's entry point. Starts one module worker for
-  the genetic algorithm and `helpers` (default: cores − 1) for no-fit polygons, joined by MessagePorts, so
-  no worker starts another. It stops by itself after `quietMs` (default 60 s) without a better layout.
+- `startNesting(data, { onBest, onProgress, quietMs, seed, workers, createWorker })`: the entry point for hosts.
+  Starts `workers` module workers in all (default: the cores; `helpers` is the older way to say `workers − 1`), joined by
+  MessagePorts, so no worker starts another. It stops by itself after `quietMs` (default 60 s) without a better layout.
+  `createWorker: () => Worker` is for hosts whose bundler builds workers itself: give it a Worker of nest-pack's one
+  worker file, `nest-pack/worker`. Without it, nest-pack starts that file from next to `index.js`.
 - `pack(data, { onBest, onProgress, quietMs, maxTries, shouldStop, nfp, levels, tolerance })`: the same without workers
   (Node, tests). `levels` replaces `LEVELS`; `tolerance` packs at that one level only.
 - `earlierSheets` (default `EARLIER_SHEETS`, 0.1): how much the earlier sheets' widths count against the last sheet's in the
@@ -86,6 +88,30 @@ const run = startNesting(data, { onBest: ({ layout, sheets }) => show(layout), q
   `lastSheetUse(data, placed)` → `{ sheet, covered, used, free }`: on the last sheet, the share of the area inside the
   margins the parts' outlines cover, the share of its width they reach to, and the mm left at its right.
 
+### Stable API (`API_VERSION` 1)
+
+So that a host (the 4481 page, FRCDesignApp, an extension) never has to change when the packing inside changes, nest-pack
+keeps these the same within an `API_VERSION`:
+
+- **The format** in and out: `nest-layout 3` and the layout above.
+- **`startNesting`**: its options, the `onBest` fields `layout`, `sheets`, `tries`, `tooBig`, the `onProgress` fields
+  `tries`, `rejected`, and what `done` and `stop()` give. Every layout it hands over has passed `checkLayout`. That
+  check runs outside the packing engine (`src/run.js`), so no engine can skip it.
+- **One worker file**, `nest-pack/worker`. How many workers do what is nest-pack's business, and the file holds the
+  whole engine, so a host bundles it once. An engine never needs other files (WASM would be inlined).
+- `parseExport`, `checkLayout`, `lastSheetUse`, `svg`, `MAX_LAYOUT_TEXT`, `FORMAT`, and the types `ExportData`,
+  `Layout`, `Placement`, `PlacedPart`, `Point`, `Best`, `Progress`, `NestResult`, `NestOptions`.
+- **Seeds:** the same seed, data and nest-pack version give the same run. A new engine may run other tries for
+  the same seed.
+
+What belongs to today's engine (SVGnest's method, `src/engine.js`) and may change with it: `pack` and its options
+(`maxTries`, `nfp`, `levels`, `tolerance`, `earlierSheets`), `LEVELS`, `QUIET`, `EARLIER_SHEETS`, extra `onBest`
+fields such as `tolerance`, and the geometry helpers below. A new engine replaces `src/engine.js`, keeps the shape it
+describes (`pack` plus `tasks` for the helpers), and needs no change in any host.
+
+**Hosts that share the page** (inside Onshape, next to a 3D view): pass a `workers` below the core count, for example
+half the cores. The default uses every core, which suits the nest-pack page, where nesting is the only job.
+
 For other tools that only need the geometry:
 
 - `splineAt(spline, u)` → `{ x, y }`: an exported B-spline (rational or not) at u from 0 to 1.
@@ -96,8 +122,10 @@ For other tools that only need the geometry:
   `sampleLoops(part, count)` points along the true curves; `place(loop, angle, x, y, flip, w)`, `mirrorLoop`, `area`,
   `box`, `gap`, `gapEveryPiece` (the same answer, slowly, for tests).
 
-Vite picks up the workers from the literal `new Worker(new URL("./pack-worker.js", import.meta.url), { type: "module" })`
-in `index.js`; a page without a bundler can load `src/index.js` as it is.
+Bundling: Vite picks up the worker from the literal `new Worker(new URL("./worker.js", import.meta.url), { type: "module" })`
+in `index.js`; a page without a bundler can load `src/index.js` as it is. Other bundlers (esbuild, a browser extension):
+build `nest-pack/worker` as an entry of its own and pass `createWorker: () => new Worker(<its URL>, { type: "module" })`
+(or a classic worker, if the bundle is an IIFE).
 
 ## Tests
 
@@ -105,8 +133,10 @@ in `index.js`; a page without a bundler can load `src/index.js` as it is.
   a half circle, rational splines, a spline with a corner at a double knot, a periodic spline hole given the wrong way
   round), the checker (Nest's own layout and Sheet layout's teardrop sample pass; broken ones, wrong checks, settings
   and flips are caught; a flip matches x → w − x), growth, the packer (bounded tries), and `gap` against
-  `gapEveryPiece` on 1500 random pairs from Nest's own v3 exports and the synthetic parts, a disc often inside a hole.
-- `npm run test:browser` (`node test/browser-run.js`): runs `startNesting` in headless Chromium (`chromium-browser`),
+  `gapEveryPiece` on 1500 random pairs from Nest's own v3 exports and the synthetic parts, a disc often inside a hole. The worker shell (`host.test.js`): a fake engine's broken layout never reaches the host,
+  and the engine's tasks go through the host's runner.
+- `npm run test:browser` (`node test/browser-run.js`, then with `factory`: the host's `createWorker` and `workers`): runs
+  `startNesting` in headless Chromium (`chromium-browser`),
   with real module workers, and checks the layout it gives.
 - `python3 test/site_test.py chromium` (or `firefox`; needs the `websockets` package): the website in a real browser,
   served from this repo: the messages, a pack of Sean's plates that passes the check, Stop, and a `#nest=` Link.

@@ -1,17 +1,18 @@
 {
   "name": "nest-pack",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Packs flat parts from Onshape's Sheet layout export (nest-layout 3) onto sheets, in web workers, and checks the layouts.",
   "license": "MIT",
   "type": "module",
   "main": "src/index.js",
   "types": "src/index.d.ts",
   "exports": {
-    ".": { "types": "./src/index.d.ts", "default": "./src/index.js" }
+    ".": { "types": "./src/index.d.ts", "default": "./src/index.js" },
+    "./worker": "./src/worker.js"
   },
   "files": ["src", "LICENSE", "SVGnest-LICENSE.txt"],
   "scripts": {
     "test": "node --test test/*.test.js",
-    "test:browser": "node test/browser-run.js"
+    "test:browser": "node test/browser-run.js && node test/browser-run.js factory"
   }
 }

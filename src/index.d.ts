@@ -106,7 +106,19 @@ export interface NestResult {
     /** No part fits on the sheet. */
     none: boolean;
 }
-export function startNesting(
-    data: ExportData,
-    options?: { onBest?: (best: Best) => void; onProgress?: (progress: Progress) => void; quietMs?: number; helpers?: number; seed?: number | string }
-): { done: Promise<NestResult>; stop(): void };
+/** The host API's version (README "Stable API"). */
+export const API_VERSION: 1;
+export interface NestOptions {
+    onBest?: (best: Best) => void;
+    onProgress?: (progress: Progress) => void;
+    quietMs?: number;
+    /** Same seed + data + nest-pack version: the same run. */
+    seed?: number | string;
+    /** Workers in all (default: the cores). Hosts that share the page should use fewer. */
+    workers?: number;
+    /** The older way to say workers - 1. */
+    helpers?: number;
+    /** A Worker of nest-pack's one worker file ("nest-pack/worker"), for hosts whose bundler builds workers itself. */
+    createWorker?: () => Worker;
+}
+export function startNesting(data: ExportData, options?: NestOptions): { done: Promise<NestResult>; stop(): void };
