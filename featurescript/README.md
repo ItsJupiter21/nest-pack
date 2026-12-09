@@ -26,7 +26,7 @@ the files that import it, then those.
 Icon and hover picture: `doc/icon.svg` (20 x 20, grey only, as Onshape shows feature icons) and
 `doc/description.png` (Onshape shrinks it to about 300 px), uploaded into Nest's document. `nest.fs` imports them by
 element id, which only works in that document (pasted elsewhere, drop the two `import` lines and the `"Icon"` and
-`"Description Image"` entries). Locally, `fsrun-imports.json` maps those ids to the files (fsrun from local-featurescript
+`"Description Image"` entries). Sheet layout's icon is `doc/sheet-layout-icon.svg`, imported the same way. Locally, `fsrun-imports.json` maps those ids to the files (fsrun from local-featurescript
 main 7d9f3c0 on).
 
 - **Nest button:** packs the parts and stores the result. Rebuilding only applies the stored result, so a

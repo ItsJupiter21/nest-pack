@@ -1,6 +1,7 @@
 FeatureScript 3132;
 // SPDX-License-Identifier: MIT
 import(path : "onshape/std/common.fs", version : "3132.0");
+sheetLayoutIcon::import(path : "52bd477d70255beb980cba84", version : "255aaf19f1bfbed5ff9ebcf3");     // doc/sheet-layout-icon.svg
 export import(path : "cfdbcb74b4635e582b1bc6fe", version : "5b2abe32b9b9f50bff812e79"); // nestCommon.fs
 import(path : "0e202c45ef96bed868390e43", version : "45aadac1a3ef50e3a4c09e72"); // nestPlace.fs
 import(path : "cc919496b674304a85e9a0a4", version : "84d1b1ebcd1b679485617945"); // nestExternal.fs
@@ -14,7 +15,7 @@ import(path : "cc919496b674304a85e9a0a4", version : "84d1b1ebcd1b679485617945");
 export const SHEET_LAYOUT_ATTRIBUTE = "nestSheetLayout";
 export const SHEET_LAYOUT_VARIABLE = "sheetLayout";      // the export again, to look at in the Variable table
 
-annotation { "Feature Type Name" : "Sheet layout",
+annotation { "Feature Type Name" : "Sheet layout", "Icon" : sheetLayoutIcon::BLOB_DATA,
         "Feature Type Description" : "Puts flat parts where a layout tool says. The tool reads the parts from this feature and writes the layout back; " ~
         "for laying parts out in Onshape itself, use Nest." }
 export const sheetLayout = defineFeature(function(context is Context, id is Id, definition is map)
