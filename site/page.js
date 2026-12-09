@@ -119,7 +119,7 @@ function start() {
   $("nestmissing").hidden = true;
   $("nestcard").hidden = false;
   showState();
-  timer = setInterval(showState, 500);
+  timer = setInterval(showState, 100);
   const run = startNesting(data, {
     onBest: (b) => { best = b; tries = b.tries; showBest(); showState(); },
     onProgress: (p) => { tries = p.tries; },
