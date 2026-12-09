@@ -1,6 +1,6 @@
 // The nest-pack page: paste the export from Nest's External tab (or open its Link), nest it with nest-pack (../src/,
 // the same files as the package), show the best layout so far.
-import { parseExport, startNesting, checkLayout, svg } from "../src/index.js";
+import { parseExport, startNesting, checkLayout, lastSheetUse, svg } from "../src/index.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -47,6 +47,10 @@ function showState() {
   else {
     const placed = best.layout.placements.length;
     head = `${placed === total ? "All" : `${placed} of`} ${plural(total, "part")} on ${plural(best.sheets, "sheet")}`;
+    if (best.use) {
+      head += `, ${best.sheets === 1 ? "parts cover" : "the last one"} ${Math.round(best.use.covered * 100)}%` +
+        (best.sheets === 1 ? "" : " covered") + ` (${Math.round(best.use.free)} mm free at the right)`;
+    }
   }
   $("nesthead").textContent = head;
   $("neststate").textContent = `${plural(tries, "try", "tries")} in ${seconds} s. ` +
@@ -57,6 +61,7 @@ function showState() {
 
 function showBest() {
   const check = checkLayout(data, best.layout);
+  best.use = lastSheetUse(data, check.placed);
   $("nestview").innerHTML = svg(data, check.placed, best.sheets);
   // nest-pack's layout carries the settings it was made for, so Nest can tell one made for another sheet or distance.
   const text = JSON.stringify(best.layout);

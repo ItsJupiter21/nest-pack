@@ -258,6 +258,29 @@ function sameSettings(a, b) {
 }
 
 /**
+ * How much of the last sheet the placed parts (from checkLayout) take: { sheet (0-based), covered (0..1: the parts'
+ * outlines, holes included, over the area inside the margins), used (0..1 of the width inside the margins up to the
+ * rightmost part), free (mm from the rightmost part to the margin: the packer keeps parts left, so the offcut is a
+ * strip at the right) }. null when nothing is placed.
+ */
+export function lastSheetUse(data, placed) {
+  if (!placed.length) return null;
+  const W = data.settings.sheet.width, m = data.settings.sheet.margin;
+  const sheet = Math.max(...placed.map((p) => p.sheet));
+  const H = data.settings.sheet.height;
+  const last = placed.filter((p) => p.sheet === sheet);
+  const right = Math.max(...last.map((p) => p.box.x1));
+  const inside = W - 2 * m, room = inside * (H - 2 * m);
+  const outlines = last.reduce((sum, p) => sum + Math.abs(area(p.outline)), 0);
+  return {
+    sheet,
+    covered: room > 0 ? Math.min(1, outlines / room) : 1,
+    used: inside > 0 ? Math.min(1, Math.max(0, (right - m) / inside)) : 1,
+    free: Math.max(0, W - m - right),
+  };
+}
+
+/**
  * Checks a layout ({ settings?, placements } or a list of placements) against a parsed export, as Sheet layout reads
  * it. Gives the problems (empty: good), the placed parts (for drawing) and the parts left out. Gaps must be at least
  * `minGap`, by default the export's distance.

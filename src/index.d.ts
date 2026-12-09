@@ -67,6 +67,9 @@ export interface PlacedPart {
 }
 export interface CheckResult { problems: string[]; placed: PlacedPart[]; missing: { id: string; count: number }[] }
 export function checkLayout(data: ExportData, layout: Layout | Placement[], minGap?: number): CheckResult;
+/** The last sheet's use: `covered` 0..1 of the area inside the margins (outlines, holes included); parts sit left, so
+ * `free` mm is left at the right and `used` is 0..1 of the width inside the margins. */
+export function lastSheetUse(data: ExportData, placed: CheckResult["placed"]): { sheet: number; covered: number; used: number; free: number } | null;
 export function place(loop: Point[], angle: number, x: number, y: number, flip?: boolean, w?: number): Point[];
 export function gap(a: { outline: Point[]; holes: Point[][] }, b: { outline: Point[]; holes: Point[][] }): number;
 /** The same as gap(), by comparing every piece with every piece: slow, for tests. */

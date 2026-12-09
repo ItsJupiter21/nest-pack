@@ -1,7 +1,7 @@
 // The checker: it passes Nest's own layout, catches broken ones, and reads v3's flip, check and settings.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkLayout, place, area, MAX_LAYOUT_TEXT } from "../src/check.js";
+import { checkLayout, lastSheetUse, place, area, MAX_LAYOUT_TEXT } from "../src/check.js";
 import { partLoops } from "../src/format.js";
 import { exportOf, fixture, fromV2, lPart, parsed } from "./helpers.js";
 
@@ -67,4 +67,17 @@ test("Sheet layout's teardrop sample: a hole with an arc past a half circle, one
   assert.deepEqual(result.problems, []);
   assert.deepEqual(result.missing, []);
   assert.ok(area(result.placed[1].holes[0]) < 0, "the turned-over hole still runs clockwise");
+});
+
+test("last sheet use: the width the parts take on the last sheet, and the mm left at its right", () => {
+  const d = parsed(exportOf([lPart({ copies: 3 })]));        // 1000 x 600 sheet, 10 mm margin; L is 100 wide
+  const at = (sheet, x) => ({ id: "L", sheet, x, y: 10, check: "13,14,15" });
+  const { placed, problems } = checkLayout(d, [at(0, 10), at(1, 10), at(1, 400)]);
+  assert.deepEqual(problems, []);
+  const use = lastSheetUse(d, placed);
+  assert.equal(use.sheet, 1);
+  assert.ok(Math.abs(use.used - 490 / 980) < 1e-9, `${use.used}`);
+  assert.ok(Math.abs(use.free - 490) < 1e-9, `${use.free}`);
+  assert.ok(Math.abs(use.covered - 2 * 2800 / (980 * 580)) < 1e-9, `${use.covered}`);   // L: 100x20 + 20x40
+  assert.equal(lastSheetUse(d, []), null);
 });

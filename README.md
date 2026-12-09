@@ -79,7 +79,9 @@ const run = startNesting(data, { onBest: ({ layout, sheets }) => show(layout), q
 - `seed` (number or text): the search's random numbers come from it, so the same seed and parts give the same layouts
   at the same try counts, on any machine and helper count. Default: the parts and settings, so the same export always
   runs the same way; pass another seed for a different run. Only where it stops depends on time (`quietMs`, Stop).
-- `checkLayout(data, layout, minGap?)` → `{ problems, placed, missing }`; `svg(data, placed, sheets)` draws it.
+- `checkLayout(data, layout, minGap?)` → `{ problems, placed, missing }`; `svg(data, placed, sheets)` draws it;
+  `lastSheetUse(data, placed)` → `{ sheet, covered, used, free }`: on the last sheet, the share of the area inside the
+  margins the parts' outlines cover, the share of its width they reach to, and the mm left at its right.
 
 For other tools that only need the geometry:
 
