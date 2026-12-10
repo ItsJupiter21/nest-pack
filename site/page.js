@@ -51,7 +51,7 @@ function showState() {
   }
   $("nesthead").textContent = head;
   const use = best && best.use ?
-    `${best.sheets === 1 ? "Sheet" : "Last sheet"}: ${Math.round(best.use.free)} mm free. ` : "";
+    `${Math.round(best.use.efficiency * 100)}% packed, ${Math.round(best.use.free)} mm free on the ${best.sheets === 1 ? "sheet" : "last sheet"}. ` : "";
   $("neststate").textContent = use + `${plural(tries, "try", "tries")} in ${seconds} s. ` +
     (ended || "Press Stop when result is adequate.");
   $("nestcard").classList.toggle("finished", !!ended);

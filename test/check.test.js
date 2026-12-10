@@ -79,5 +79,7 @@ test("last sheet use: the width the parts take on the last sheet, and the mm lef
   assert.ok(Math.abs(use.used - 490 / 980) < 1e-9, `${use.used}`);
   assert.ok(Math.abs(use.free - 490) < 1e-9, `${use.free}`);
   assert.ok(Math.abs(use.covered - 2 * 2800 / (980 * 580)) < 1e-9, `${use.covered}`);   // L: 100x20 + 20x40
+  // the whole layout: three L outlines over sheet 0 inside its margins plus sheet 1 up to its rightmost part (x 500)
+  assert.ok(Math.abs(use.efficiency - 3 * 2800 / (980 * 580 + 490 * 580)) < 1e-9, `${use.efficiency}`);
   assert.equal(lastSheetUse(d, []), null);
 });

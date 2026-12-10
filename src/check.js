@@ -261,7 +261,9 @@ function sameSettings(a, b) {
  * How much of the last sheet the placed parts (from checkLayout) take: { sheet (0-based), covered (0..1: the parts'
  * outlines, holes included, over the area inside the margins), used (0..1 of the width inside the margins up to the
  * rightmost part), free (mm from the rightmost part to the margin: the packer keeps parts left, so the offcut is a
- * strip at the right) }. null when nothing is placed.
+ * strip at the right), efficiency (0..1, the whole layout: every part's outline, holes included since nothing goes in
+ * them, over the sheet area used: the earlier sheets inside their margins and the last one up to its rightmost part,
+ * so the free strip counts as offcut, not waste) }. null when nothing is placed.
  */
 export function lastSheetUse(data, placed) {
   if (!placed.length) return null;
@@ -272,11 +274,15 @@ export function lastSheetUse(data, placed) {
   const right = Math.max(...last.map((p) => p.box.x1));
   const inside = W - 2 * m, room = inside * (H - 2 * m);
   const outlines = last.reduce((sum, p) => sum + Math.abs(area(p.outline)), 0);
+  const all = placed.reduce((sum, p) => sum + Math.abs(area(p.outline)), 0);
+  const height = H - 2 * m, lastWidth = Math.max(0, Math.min(inside, right - m));
+  const sheetArea = sheet * inside * height + lastWidth * height;
   return {
     sheet,
     covered: room > 0 ? Math.min(1, outlines / room) : 1,
     used: inside > 0 ? Math.min(1, Math.max(0, (right - m) / inside)) : 1,
     free: Math.max(0, W - m - right),
+    efficiency: sheetArea > 0 ? Math.min(1, all / sheetArea) : 1,
   };
 }
 

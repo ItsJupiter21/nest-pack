@@ -37,7 +37,7 @@ const bests = [];
 const onBest = (b) => {
   const check = checkLayout(data, b.layout);
   const use = lastSheetUse(data, check.placed);
-  bests.push({ s: +elapsed().toFixed(2), sheets: b.sheets, ok: !check.problems.length, missing: check.missing.reduce((n, m) => n + m.count, 0), used: use && +use.used.toFixed(3), covered: use && +use.covered.toFixed(3) });
+  bests.push({ s: +elapsed().toFixed(2), sheets: b.sheets, ok: !check.problems.length, missing: check.missing.reduce((n, m) => n + m.count, 0), used: use && +use.used.toFixed(3), covered: use && +use.covered.toFixed(3), efficiency: use && +use.efficiency.toFixed(3) });
 };
 const options = { seed, quietMs: Infinity, shouldStop: () => elapsed() >= seconds, onBest, run: helpers.length ? run : undefined, helpers: helpers.length };
 const hard = setTimeout(() => finish("hard stop"), (seconds + 120) * 1000);
