@@ -160,7 +160,8 @@ function nestLoopOf(chain is array) returns map
 
 // The loops of the faces lying flat at the bottom (or the top) of a part, largest first, or undefined when there are no such
 // faces or their edges do not close into loops.
-function nestLevelLoops(context is Context, body is Query, flat is map, bottom is boolean)
+// The planar faces lying flat at the bottom (or the top) of a part.
+function nestLevelFaces(context is Context, body is Query, flat is map, bottom is boolean) returns array
 {
     var faces = [];
     for (var face in evaluateQuery(context, qGeometry(qOwnedByBody(body, EntityType.FACE), GeometryType.PLANE)))
@@ -171,6 +172,27 @@ function nestLevelLoops(context is Context, body is Query, flat is map, bottom i
         if (bottom ? (nz < -1 + 1e-9 && abs(z) < NEST_SAME_THICKNESS) : (nz > 1 - 1e-9 && abs(z - flat.t) < NEST_SAME_THICKNESS))
             faces = append(faces, face);
     }
+    return faces;
+}
+
+// True when the faces lying flat at the bottom (or the top) reach the part's box on all four sides, within NEST_NEAR: else
+// something between them sticks out further (a side rounded across the thickness, a lip), and their outline is too small.
+function nestLevelReaches(context is Context, body is Query, flat is map, bottom is boolean) returns boolean
+{
+    const faces = nestLevelFaces(context, body, flat, bottom);
+    if (size(faces) == 0)
+        return false;
+    const back = inverse(flat.transform);
+    const cs = coordSystem(back * (vector(0, 0, 0) * meter), back.linear * vector(1, 0, 0), back.linear * vector(0, 0, 1));
+    const bb = evBox3d(context, { "topology" : qUnion(faces), "cSys" : cs, "tight" : true });
+    const lo = bb.minCorner / meter * 1e6;
+    const hi = bb.maxCorner / meter * 1e6;
+    return lo[0] <= NEST_NEAR && lo[1] <= NEST_NEAR && hi[0] >= flat.w - NEST_NEAR && hi[1] >= flat.h - NEST_NEAR;
+}
+
+function nestLevelLoops(context is Context, body is Query, flat is map, bottom is boolean)
+{
+    const faces = nestLevelFaces(context, body, flat, bottom);
     if (size(faces) == 0)
         return undefined;
     const edges = qAdjacent(qUnion(faces), AdjacencyType.EDGE, EntityType.EDGE);
@@ -358,6 +380,10 @@ export function nestShape(context is Context, body is Query, flat is map) return
         if (small.x0 < big.x0 - NEST_NEAR || small.y0 < big.y0 - NEST_NEAR || small.x1 > big.x1 + NEST_NEAR || small.y1 > big.y1 + NEST_NEAR)
             return rectangle;
     }
+    // A side that sticks out between the bottom and the top (rounded across the thickness: a 1/16" bulge on Jupiter's plate,
+    // 2026-12-10) is not in either outline: the part goes out as its rectangle, as Nest's own packing counts it.
+    if (!nestLevelReaches(context, body, flat, at == 0))
+        return rectangle;
     const loops = levels[at];
     const other = valid[1 - at] ? levels[1 - at] : [];
     var holes = [];

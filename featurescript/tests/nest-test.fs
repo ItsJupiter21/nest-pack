@@ -1489,3 +1489,38 @@ export function rim()
     }
     return c;
 }
+
+// ---- a side sticking out between the bottom and the top. Run with --entry bulge. ----
+
+// A 100 x 50 x 6 plate with a 2 mm lip half way up one long side (z 2 to 4), and a plain one beside it: the lip is in neither
+// flat face's outline, so that part goes out as its rectangle (102 wide), and the plain one as its outline.
+export function bulge()
+{
+    const c = newContext();
+    fCuboid(c, newId() + "p", { "corner1" : vector(0, 0, 0) * MM, "corner2" : vector(100, 50, 6) * MM });
+    fCuboid(c, newId() + "lip", { "corner1" : vector(100, 10, 2) * MM, "corner2" : vector(102, 40, 4) * MM });
+    opBoolean(c, newId() + "u", { "tools" : qUnion([qCreatedBy(newId() + "p", EntityType.BODY), qCreatedBy(newId() + "lip", EntityType.BODY)]),
+                "operationType" : BooleanOperationType.UNION });
+    const lipped = qUnion(evaluateQuery(c, qCreatedBy(newId() + "p", EntityType.BODY)));
+    fCuboid(c, newId() + "q", { "corner1" : vector(0, 100, 0) * MM, "corner2" : vector(100, 150, 6) * MM });
+    drill(c, newId() + "h", qCreatedBy(newId() + "q", EntityType.BODY), 5, [[50, 125]]);
+    const plain = qUnion(evaluateQuery(c, qCreatedBy(newId() + "q", EntityType.BODY)));
+    setProperty(c, { "entities" : lipped, "propertyType" : PropertyType.NAME, "value" : "Lipped" });
+    setProperty(c, { "entities" : plain, "propertyType" : PropertyType.NAME, "value" : "Plain" });
+    const parts = parseJson(exportOf(c, extBase([item(lipped, 1), item(plain, 1)])).forTool).parts;
+    for (var part in parts)
+    {
+        var x0 = 1e9;
+        var x1 = -1e9;
+        for (var i = 0; i < size(part.outline); i += 3)
+        {
+            x0 = min(x0, part.outline[i]);
+            x1 = max(x1, part.outline[i]);
+        }
+        println("bulge: part " ~ part.id ~ " " ~ part.w ~ " x " ~ part.h ~ ", outline x " ~ x0 ~ " to " ~ x1 ~ ", holes " ~ (part.holes == undefined ? 0 : size(part.holes)));
+        check(abs(x0) < 0.01 && abs(x1 - part.w) < 0.01, "bulge: part " ~ part.id ~ "'s outline reaches its box (" ~ x0 ~ " to " ~ x1 ~ " of " ~ part.w ~ ")");
+    }
+    check(size(parts) == 2 && ((parts[0].w > 101 && parts[1].holes != undefined && size(parts[1].holes) == 1) ||
+            (parts[1].w > 101 && parts[0].holes != undefined && size(parts[0].holes) == 1)), "bulge: the plain plate keeps its hole");
+    return c;
+}
