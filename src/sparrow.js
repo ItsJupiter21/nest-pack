@@ -42,7 +42,7 @@ export function ready() {
 export function passOptions(pass) {
   const round = pass >> 3;
   switch (pass % 4) {
-    case 0: return pass === 0 ? { effort: 0, iters: 20, compress: 3 } : { effort: 1 + round, iters: 50, compress: 6 };
+    case 0: return pass === 0 ? { effort: 0, iters: 20, compress: 0 } : { effort: 1 + round, iters: 50, compress: 6 };
     case 1: return { effort: 1, iters: 20, compress: 6 };
     case 2: return { effort: 0, iters: 50, compress: 8, step: 45 };
     default: return { effort: 2 + round, iters: 20, compress: 6 };
