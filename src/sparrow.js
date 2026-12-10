@@ -139,6 +139,10 @@ export async function pack(data, options = {}) {
     while (queue.length < inFlight && next < maxTries) send();
     const answer = await queue.shift();
     tries++;
+    if (!answer.placements.length) {
+      // no part fits on a sheet at any angle it may take: as SVGnest's packer says it
+      return { best: null, tries, tooBig: [...new Set(answer.unplaced.map((i) => data.parts[i].id))], none: true };
+    }
     const layout = toLayout(data, answer);
     const check = checkLayout(data, layout);
     if (check.problems.length) {

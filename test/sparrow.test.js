@@ -63,3 +63,11 @@ test("sparrow: the same seed gives the same layouts", async () => {
   const a = await run(data, 3, 7), b = await run(data, 3, 7);
   assert.deepEqual(a.bests.map((x) => [x.tries, x.layout]), b.bests.map((x) => [x.tries, x.layout]));
 });
+
+test("sparrow: when no part fits, it says so (none), as SVGnest's packer does", async () => {
+  const data = parsed(exportOf([cornerPart({ outline: [0, 0, 0, 2000, 0, 0, 2000, 80, 0, 0, 80, 0], w: 2000, h: 80 })]));
+  const result = await sparrow.pack(data, { maxTries: 2 });
+  assert.equal(result.none, true);
+  assert.equal(result.best, null);
+  assert.deepEqual(result.tooBig, ["Humps"]);
+});
