@@ -1,0 +1,24 @@
+[package]
+name = "nest-pack-sparrow"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "nest-pack's sparrow engine: Sheet layout parts packed on fixed sheets with sparrow (strip packing) and jagua-rs"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+# sparrow (MIT) and jagua-rs (MPL-2.0), pinned: sparrow isn't on crates.io under its name
+sparrow = { git = "https://github.com/JeroenGar/sparrow", rev = "6186a79" }
+jagua-rs = { version = "=2.0.0", features = ["spp"] }
+rand = "0.10"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+anyhow = "1.0"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
