@@ -22,7 +22,6 @@ use sparrow::config::DEFAULT_SPARROW_CONFIG;
 use sparrow::consts::LBF_SAMPLE_CONFIG;
 use sparrow::eval::lbf_evaluator::LBFEvaluator;
 use sparrow::eval::sample_eval::SampleEval;
-use sparrow::optimizer::optimize;
 use sparrow::optimizer::separator::{Separator, SeparatorConfig};
 use sparrow::sample::search::search_placement;
 use sparrow::sample::uniform_sampler::UniformBBoxSampler;
@@ -73,9 +72,9 @@ pub struct Request {
     /// in faster and check collisions slower.
     #[serde(default)]
     pub poles: Option<[(usize, f32); 3]>,
-    /// Seconds to shorten the last sheet's strip (0: not at all).
+    /// Failed steps allowed when the last sheet is pressed towards x = 0 (0: it isn't).
     #[serde(default)]
-    pub compress: f64,
+    pub compress: usize,
     pub seed: u64,
     /// sparrow's separator workers (rayon); 1 in a browser worker.
     #[serde(default = "one")]
@@ -304,6 +303,32 @@ fn fill_sheet(instance: &SPInstance, length: f32, samples: usize, effort: usize,
     Ok(prob)
 }
 
+/// The last sheet pressed towards x = 0: the strip is cut to the rightmost part, then shortened step by step, each step
+/// followed by sparrow's separator (as light as a push: `iters`); a step that can't be separated is undone and halved.
+/// `tries`: failed steps allowed.
+fn press_left(mut prob: SPProblem, tries: usize, iters: usize, workers: usize, rng: &mut Xoshiro256PlusPlus, deadline: Instant) -> Result<SPSolution> {
+    prob.fit_strip()?;
+    let mut best = prob.save();
+    let mut sep = Separator::new(prob, Xoshiro256PlusPlus::seed_from_u64(rng.next_u64()), push_config(workers, iters));
+    let mut step = 0.08;
+    let mut fails = 0;
+    while fails < tries && step >= 0.002 && Instant::now() < deadline {
+        sep.rollback(&best, None);
+        // the parts right of the middle move left by the cut, so they overlap the others until separated
+        if sep.change_strip_width(best.strip_width() * (1.0 - step), None).is_err() {
+            break;
+        }
+        sep.separate(&until(deadline), &mut DummySolListener);
+        if sep.ct.get_total_loss() == 0.0 {
+            best = sep.prob.save();
+        } else {
+            step /= 2.0;
+            fails += 1;
+        }
+    }
+    Ok(best)
+}
+
 /// The copies in a sheet's solution, as jagua-rs exports them.
 fn placed(prob_solution: &SPSolution) -> Vec<Placed> {
     let out = jagua_rs::probs::spp::io::export(prob_solution, *sparrow::EPOCH);
@@ -353,18 +378,9 @@ pub fn solve(req: &Request) -> Result<Answer> {
         if prob.n_placed_items() == 0 {
             break; // nothing fits on a sheet: leave the rest unplaced
         }
-        if prob.n_placed_items() == n_parts && req.compress > 0.0 {
-            // the last sheet: sparrow's own search, from this sheet, shortens the strip
-            let mut config = DEFAULT_SPARROW_CONFIG;
-            config.expl_cfg.separator_config = separator_config(req.workers);
-            config.cmpr_cfg.separator_config = separator_config(req.workers);
-            config.expl_cfg.time_limit = Duration::from_secs_f64(req.compress * 0.5);
-            config.cmpr_cfg.time_limit = Duration::from_secs_f64(req.compress * 0.5);
-            let rng2 = Xoshiro256PlusPlus::seed_from_u64(rng.next_u64());
-            let shorter = optimize(inst.clone(), rng2, &mut DummySolListener, &mut BasicTerminator::new(), &config.expl_cfg, &config.cmpr_cfg, Some(&solution))?;
-            if shorter.strip_width() <= solution.strip_width() && shorter.layout_snapshot().placed_items().len() == n_parts {
-                solution = shorter;
-            }
+        if prob.n_placed_items() == n_parts && req.compress > 0 {
+            // the last sheet: pressed towards x = 0, for a clean strip at the right
+            solution = press_left(prob, req.compress, req.iters, req.workers, &mut rng, deadline)?;
         }
         let these = placed(&solution);
         for p in &these {

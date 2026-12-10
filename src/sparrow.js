@@ -34,15 +34,16 @@ export function ready() {
 
 /**
  * Effort per pass. The first is the quick one; then quick ones with other seeds (another last sheet) alternate with
- * ones that push more parts onto each sheet (fewer sheets), harder as the passes go on.
+ * ones that push more parts onto each sheet (fewer sheets), harder as the passes go on. Every pass presses the last
+ * sheet towards x = 0 (compress: failed steps allowed), for a clean strip at the right.
  */
 export function passOptions(pass) {
   const round = pass >> 3;
   switch (pass % 4) {
-    case 0: return pass === 0 ? { effort: 0, iters: 20 } : { effort: 1 + round, iters: 50 };
-    case 1: return { effort: 1, iters: 20 };
-    case 2: return { effort: 0, iters: 20 };
-    default: return { effort: 2 + round, iters: 20 };
+    case 0: return pass === 0 ? { effort: 0, iters: 20, compress: 3 } : { effort: 1 + round, iters: 50, compress: 6 };
+    case 1: return { effort: 1, iters: 20, compress: 6 };
+    case 2: return { effort: 0, iters: 50, compress: 8 };
+    default: return { effort: 2 + round, iters: 20, compress: 6 };
   }
 }
 
