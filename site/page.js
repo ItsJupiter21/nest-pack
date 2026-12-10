@@ -42,15 +42,19 @@ function stopNesting() {
   clearInterval(timer);
   liveOn = false;
   liveQueue = [];
+  latest = null;
   $("nestlive").hidden = true;
 }
 
 // ---------------------------------------------------------------- watch it work
 
-// The engine sends every step, far faster than the eye: they are played back at a pace that can be followed, behind
-// the packing itself. A try is played to its end; the next one played is the newest try already finished (one where
-// parts are pushed in, when there is one), so the tries in between are skipped.
+// The engine sends every step, far faster than the eye. Live: the newest step is drawn at each screen refresh, the
+// ones in between are never seen. Slowed down: they are played back at a pace that can be followed, behind the packing
+// itself; a try is played to its end, the next one played is the newest try already finished (one where parts are
+// pushed in, when there is one), so the tries in between are skipped. The pace can be changed while it runs.
 let liveQueue = [];
+let latest = null;
+let drawQueued = false;
 let livePlaying = false;
 let liveOn = false;
 let playingPass = -1;
@@ -116,7 +120,19 @@ function playLive() {
   setTimeout(playLive, STEP_MS[frame.stage] ?? 100);
 }
 
+function drawLatest() {
+  drawQueued = false;
+  if (liveOn && latest) drawLive(latest);
+}
+
 function onFrame(frame) {
+  if ($("nestpace").value === "live") {
+    latest = frame;
+    liveQueue = [];
+    playingPass = -1;
+    if (!drawQueued) { drawQueued = true; requestAnimationFrame(drawLatest); }
+    return;
+  }
   liveQueue.push(frame);
   if (!livePlaying) playLive();
 }
@@ -209,6 +225,7 @@ function start() {
   $("nestlivestate").textContent = watching ? "Starting..." : "";
   liveOn = watching;
   liveQueue = [];
+  latest = null;
   playingPass = -1;
   showState();
   timer = setInterval(showState, 100);
