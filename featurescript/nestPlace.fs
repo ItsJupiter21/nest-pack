@@ -1,8 +1,8 @@
 FeatureScript 3132;
 // SPDX-License-Identifier: MIT
 import(path : "onshape/std/common.fs", version : "3132.0");
-import(path : "cfdbcb74b4635e582b1bc6fe", version : "5b2abe32b9b9f50bff812e79"); // nestCommon.fs
-import(path : "fa137f22fde09fba9b9e6cf2", version : "947a9228080a6a7fdb9c5df7"); // nestRects.fs
+import(path : "cfdbcb74b4635e582b1bc6fe", version : "8bc4d09383f233c41e374405"); // nestCommon.fs
+import(path : "fa137f22fde09fba9b9e6cf2", version : "2cb551d6c548101d90955041"); // nestRects.fs
 
 // Nest: applying stored placements, and parking what no longer fits.
 

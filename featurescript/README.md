@@ -23,6 +23,9 @@ One Feature Studio per file, each a tab of the same name in Nest's document, imp
 Uploading: leaves first (`nestCommon.fs`, `nestRects.fs`, ...), putting each new microversion into the import lines of
 the files that import it, then those.
 
+Released: the document's version "V3.something" (2026-12-10) holds these files exactly, Sheet layout's skipped export included:
+https://cad.onshape.com/documents/c45956bd159c37926df1355b/v/57500f39fbf44879fdd3fc0a/e/b7e789f8629f2ab196eab252
+
 Icon and hover picture: `doc/icon.svg` (20 x 20, grey only, as Onshape shows feature icons) and
 `doc/description.png` (Onshape shrinks it to about 300 px), uploaded into Nest's document. `nest.fs` imports them by
 element id, which only works in that document (pasted elsewhere, drop the two `import` lines and the `"Icon"` and
