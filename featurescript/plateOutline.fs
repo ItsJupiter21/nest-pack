@@ -1,8 +1,8 @@
 FeatureScript 3132;
 // SPDX-License-Identifier: MIT
 import(path : "onshape/std/common.fs", version : "3132.0");
-import(path : "cfdbcb74b4635e582b1bc6fe", version : "5b2abe32b9b9f50bff812e79"); // nestCommon.fs
-import(path : "cc919496b674304a85e9a0a4", version : "84d1b1ebcd1b679485617945"); // nestExternal.fs (re-pin to the version with nestFlatEdges)
+import(path : "cfdbcb74b4635e582b1bc6fe", version : "8bc4d09383f233c41e374405"); // nestCommon.fs
+import(path : "cc919496b674304a85e9a0a4", version : "c26b5f07b93ef5943999d244"); // nestExternal.fs (re-pin to the version with nestFlatEdges)
 
 // Plate outline: one flat face of a plate, written out exactly for a tool that works on the page (a pocketing tool, for one),
 // with Nest's outline reader: lines, arcs and splines as they are, no mesh. It makes no geometry and changes nothing, so the
