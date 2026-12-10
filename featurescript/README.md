@@ -120,6 +120,8 @@ Exported (`forTool`, or the Sheet layout attribute):
   inside it: the side's arcs are followed to within 5 µm for that test (before 2026-12-10 such a part went out as its
   rectangle). A part whose side sticks out between the bottom and the top (rounded across the thickness, a lip) goes out
   as its rectangle: neither flat face's outline holds it.
+  A hole with no match on the other side (a stepped top, a hole coming out where the part is thinner) still goes out when
+  nothing of the part lies straight above it.
 - `holes`: the same, clockwise: every hole through the part, whatever its size; never pockets. Where the hole is
   narrower at one side (a counterbore), the narrower outline.
 - `t`: thickness. `up`: `"any"` when the part is the same either side up (only faces lying flat at its bottom or top
@@ -202,6 +204,7 @@ has the same parts and sheet settings as Nest, plus *Layout*, and no buttons. It
     fsrun run tests/nest-test.fs --import-root . --entry sean --steps 900000000 --step /tmp/nest.step     # Sean's plates
     fsrun run tests/nest-test.fs --import-root . --entry rim --steps 900000000      # holes near a curved side
     fsrun run tests/nest-test.fs --import-root . --entry bulge --steps 900000000    # a side sticking out between bottom and top
+    fsrun run tests/nest-test.fs --import-root . --entry stepped --steps 900000000  # holes through a part with a stepped top
 
 Sean's plates come from `tests/data/sean-plates.step` through `tests/step_plates.py` (any flat plates from an Onshape
 STEP export: `python3 -I tests/step_plates.py <file.step> <PREFIX> <out.fs>`).

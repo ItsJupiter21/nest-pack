@@ -394,10 +394,43 @@ export function nestShape(context is Context, body is Query, flat is map) return
         for (var j = 1; j < size(other) && hole == undefined; j += 1)
             if (nestLoopsOverlap(loops[i], other[j]))
                 hole = abs(other[j].area) < abs(loops[i].area) ? other[j] : loops[i];
+        // None there: the other side may be stepped or in pieces (Jupiter's 61-01-08, 2026-12-10: every hole was dropped), or
+        // the hole may come out where the part is thinner. It goes through when nothing of the part lies straight above it.
+        if (hole == undefined && nestHoleThrough(context, body, flat, loops[i]))
+            hole = loops[i];
         if (hole != undefined)
             holes = append(holes, nestEntries(hole, false));
     }
     return { "outer" : nestEntries(loops[0], true), "holes" : holes, "exact" : true };
+}
+
+// True when a vertical line just inside a hole's loop misses the part: the hole goes all the way through.
+function nestHoleThrough(context is Context, body is Query, flat is map, loop is map) returns boolean
+{
+    const poly = loop.polygon;
+    const back = inverse(flat.transform);
+    const up = back.linear * vector(0, 0, 1);
+    for (var i = 0; i < size(poly); i += 1)
+    {
+        const a = poly[i];
+        const b = poly[(i + 1) % size(poly)];
+        const d = [b[0] - a[0], b[1] - a[1]];
+        const len = sqrt(d[0] * d[0] + d[1] * d[1]);
+        if (len < 4 * NEST_NEAR)
+            continue;
+        // 20 µm in from the middle of one side, on whichever side is the hole's
+        const step = min(20, len / 4) / len;
+        for (var sign in [1, -1])
+        {
+            const p = [(a[0] + b[0]) / 2 - sign * d[1] * step, (a[1] + b[1]) / 2 + sign * d[0] * step];
+            if (nestInPolygon(p, poly))
+            {
+                const at = back * (vector(p[0], p[1], 0) / 1e6 * meter);
+                return evDistance(context, { "side0" : body, "side1" : line(at, up) }).distance > 1e-7 * meter;
+            }
+        }
+    }
+    return false;
 }
 
 // True when the part is the same either side up, so a layout may turn it over: no top face was picked, and every face lies

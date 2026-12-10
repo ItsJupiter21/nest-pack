@@ -1524,3 +1524,26 @@ export function bulge()
             (parts[1].w > 101 && parts[0].holes != undefined && size(parts[0].holes) == 1)), "bulge: the plain plate keeps its hole");
     return c;
 }
+
+// ---- holes through a part whose top is stepped. Run with --entry stepped. ----
+
+// A 100 x 50 x 8 plate with a 2 mm step cut into its top over x 40..60 (so the top is two faces), three holes through it (one in
+// the step) and a 4 mm deep pocket from the bottom: the three holes go out, the pocket doesn't.
+export function stepped()
+{
+    const c = newContext();
+    fCuboid(c, newId() + "p", { "corner1" : vector(0, 0, 0) * MM, "corner2" : vector(100, 50, 8) * MM });
+    const plate = qCreatedBy(newId() + "p", EntityType.BODY);
+    fCuboid(c, newId() + "s", { "corner1" : vector(40, -1, 6) * MM, "corner2" : vector(60, 51, 9) * MM });
+    opBoolean(c, newId() + "sb", { "tools" : qCreatedBy(newId() + "s", EntityType.BODY), "targets" : plate, "operationType" : BooleanOperationType.SUBTRACTION });
+    drill(c, newId() + "h", plate, 3, [[20, 25], [50, 25], [80, 25]]);
+    fCylinder(c, newId() + "k", { "bottomCenter" : vector(80, 10, -1) * MM, "topCenter" : vector(80, 10, 4) * MM, "radius" : 2 * MM });
+    opBoolean(c, newId() + "kb", { "tools" : qCreatedBy(newId() + "k", EntityType.BODY), "targets" : plate, "operationType" : BooleanOperationType.SUBTRACTION });
+    const body = qUnion(evaluateQuery(c, plate));
+    setProperty(c, { "entities" : body, "propertyType" : PropertyType.NAME, "value" : "Stepped" });
+    const parts = parseJson(exportOf(c, mergeMaps(extBase([item(body, 1)]), { "thickness" : 8 * MM })).forTool).parts;
+    const holes = parts[0].holes == undefined ? 0 : size(parts[0].holes);
+    println("stepped: " ~ parts[0].w ~ " x " ~ parts[0].h ~ ", outline entries " ~ size(parts[0].outline) / 3 ~ ", holes " ~ holes);
+    check(size(parts) == 1 && holes == 3, "stepped: the three holes through go out, the pocket from the bottom doesn't (" ~ holes ~ ")");
+    return c;
+}
