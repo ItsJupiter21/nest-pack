@@ -54,3 +54,27 @@ Machines: thinkpad (i5-1235U, 10 cores, 11 workers), flow (Ryzen AI Max+ 395, 32
 Nest's FeatureScript packer (by outline) in fsrun on flow, one thread, holes left out: the 53-copy job in about 38 s
 (4 sheets), 50 plates in about 305 s (3 sheets, one plate left over), 100 plates not done in 20 minutes, 160 plates
 not buildable in fsrun.
+
+## At the branch head (6eb62b5: first pass without the press, effort capped)
+
+| job | copies | machine | workers | engine | first layout | 5 s | 10 s | 30 s | 60 s |
+|---|---|---|---|---|---|---|---|---|---|
+| demo | 19 | flow | 31 | sparrow | 0.6 s | 2, 75% | 2, 75% | 2, 75% | 2, 75% |
+| demo | 19 | flow | 31 | svgnest | 3.9 s | 3, 53% | 2, 69% | 2, 73% | 2, 73% |
+| robot job | 53 | flow | 31 | sparrow | 1.1 s | 4, 76% | 4, 78% | 4, 78% | 4, 79% |
+| robot job | 53 | flow | 31 | svgnest | 5.0 s | 4, 67% | 4, 67% | 4, 75% | 4, 75% |
+| plates-50 | 50 | flow | 31 | sparrow | 2.5 s | 4, 60% | 3, 69% | 3, 72% | 3, 73% |
+| plates-50 | 50 | flow | 31 | svgnest | none | – | – | – | – |
+| plates-100 | 100 | flow | 31 | sparrow | 7.6 s | – | 6, 68% | 6, 71% | 6, 72% |
+| plates-100 | 100 | flow | 31 | svgnest | none | – | – | – | – |
+| plates-160 | 160 | flow | 31 | sparrow | 10.2 s | – | – | 9, 70% | 9, 70% |
+| plates-160 | 160 | flow | 31 | svgnest | none | – | – | – | – |
+
+| job | copies | machine | workers | engine | first layout | 5 s | 10 s | 30 s | 60 s |
+|---|---|---|---|---|---|---|---|---|---|
+| demo | 19 | thinkpad | 11 | sparrow | 0.6 s | 2, 75% | 2, 75% | 2, 75% | 2, 75% |
+| robot job | 53 | thinkpad | 11 | sparrow | 1.3 s | 4, 76% | 4, 77% | 4, 78% | 4, 78% |
+| plates-50 | 50 | thinkpad | 11 | sparrow | 3.1 s | 4, 60% | 3, 68% | 3, 69% | 3, 71% |
+| plates-100 | 100 | thinkpad | 11 | sparrow | 8.6 s | – | 6, 68% | 6, 71% | 6, 71% |
+| plates-160 | 160 | thinkpad | 11 | sparrow | 12.2 s | – | – | 9, 70% | 9, 70% |
+
