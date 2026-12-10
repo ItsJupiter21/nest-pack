@@ -31,7 +31,8 @@ export function svg(data, placed, sheets) {
     out.push(`<rect class="margin" x="${m}" y="${top + m}" width="${W - 2 * m}" height="${H - 2 * m}"/>`);
     for (const p of placed.filter((q) => q.sheet === s)) {
       const d = ring(p.outline) + p.holes.map(ring).join("");
-      out.push(`<path class="part k${kinds.get(p.id)}" fill-rule="evenodd" d="${d}"><title>${esc(p.id)}, copy ${p.copy}, ` +
+      // (p.mark: a class of the caller's, e.g. the page's "hot" for parts overlapping in a watched frame)
+      out.push(`<path class="part k${kinds.get(p.id)}${p.mark ? ` ${esc(p.mark)}` : ""}" fill-rule="evenodd" d="${d}"><title>${esc(p.id)}, copy ${p.copy}, ` +
         `${n(p.angle)}°${p.flip ? ", turned over" : ""}</title></path>`);
       const b = p.box, w = b.x1 - b.x0, h = b.y1 - b.y0;
       const size = Math.min(24, h * 0.3, (w * 1.6) / Math.max(String(p.id).length, 1));

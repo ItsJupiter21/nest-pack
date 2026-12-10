@@ -88,6 +88,13 @@ const run = startNesting(data, { onBest: ({ layout, sheets }) => show(layout), q
   MessagePorts, so no worker starts another. It stops by itself after `quietMs` (default 60 s) without a better layout.
   `createWorker: () => Worker` is for hosts whose bundler builds workers itself: give it a Worker of nest-pack's one
   worker file, `nest-pack/worker`. Without it, nest-pack starts that file from next to `index.js`.
+- `onFrame(frame)` (an option of `startNesting`): watch it work. It runs one worker, so it finds layouts more slowly, and
+  sends every step of the pass being worked out, faster than the eye (the page plays them back at its own pace):
+  `{ pass, sheet, stage, part, layout }`. `stage` is
+  `place` (copies put where they fit), `push` (a copy pushed in while sparrow's separator moves the others aside),
+  `gave up` (the push failed: that copy waits for a later sheet) or `press` (the last sheet pressed towards x = 0);
+  `part` is the id being pushed in. Parts overlap in a frame while they are moved apart, so frames are for showing
+  only: they are not checked, and never a layout for Onshape. The page's "Watch it work" uses it.
 - `pack(data, { onBest, onProgress, quietMs, maxTries, shouldStop, nfp, levels, tolerance })`: the same without workers
   (Node, tests). `levels` replaces `LEVELS`; `tolerance` packs at that one level only.
 - `earlierSheets` (default `EARLIER_SHEETS`, 0.1): how much the earlier sheets' widths count against the last sheet's in the

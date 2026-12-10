@@ -110,9 +110,18 @@ export interface NestResult {
 }
 /** The host API's version (README "Stable API"). */
 export const API_VERSION: 1;
+/**
+ * A watched pass right now (startNesting's onFrame): the sheets done and the one being filled. Its parts may overlap
+ * while they are moved apart, so it is for showing only, never a layout for Onshape. stage: "place" (copies put where
+ * they fit), "push" (a copy pushed in, the others moved aside), "gave up" (that copy waits for a later sheet),
+ * "press" (the last sheet pressed towards x = 0); part: the id being pushed in or given up on.
+ */
+export interface Frame { pass: number; sheet: number; stage: "place" | "push" | "gave up" | "press"; part: string | null; layout: Layout }
 export interface NestOptions {
     onBest?: (best: Best) => void;
     onProgress?: (progress: Progress) => void;
+    /** Watch it work: frames of the pass being worked out. Runs one worker, so it finds layouts more slowly. */
+    onFrame?: (frame: Frame) => void;
     quietMs?: number;
     /** Same seed + data + nest-pack version: the same run. */
     seed?: number | string;

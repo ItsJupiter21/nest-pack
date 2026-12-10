@@ -1,7 +1,7 @@
 // nest-pack's one worker file: hosts bundle this one file (package export "nest-pack/worker") and nothing else.
 // The first message says what it is:
-//   { role: "main", data, quietMs, seed, ports }: runs the packing, with one MessagePort per helper (maybe none), and
-//     posts { type: "best" | "progress" | "done", ... }. { type: "lost", helper } says a helper broke: its jobs, and
+//   { role: "main", data, quietMs, seed, ports, watch }: runs the packing, with one MessagePort per helper (maybe none), and
+//     posts { type: "best" | "progress" | "done", ... }; with watch, also { type: "frame", frame } as it works. { type: "lost", helper } says a helper broke: its jobs, and
 //     every later one, are worked out here.
 //   { role: "helper", port }: works out the engine's tasks sent over that port.
 import * as engine from "./engine.js";
@@ -46,7 +46,7 @@ self.onmessage = (event) => {
   } else if (m.role === "main") {
     ports = m.ports || [];
     ports.forEach(listen);
-    runMain({ engine, data: m.data, quietMs: m.quietMs, seed: m.seed, run, helpers: ports.length, post: (message) => postMessage(message) })
+    runMain({ engine, data: m.data, quietMs: m.quietMs, seed: m.seed, run, helpers: ports.length, watch: !!m.watch, post: (message) => postMessage(message) })
       .catch((error) => setTimeout(() => { throw error; }));     // to the host's onerror
   }
 };

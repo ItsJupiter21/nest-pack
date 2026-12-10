@@ -23,6 +23,8 @@ log = "0.4"
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # the version web-time and getrandom (wasm_js) already pull in; wasm-bindgen-cli must be the same
 wasm-bindgen = "=0.2.130"
+# the frame callback of solve_json_watch (the version wasm-bindgen 0.2.130 goes with)
+js-sys = "=0.3.107"
 
 [profile.release]
 opt-level = 3

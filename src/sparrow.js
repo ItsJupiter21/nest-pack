@@ -3,7 +3,7 @@
 // passes with other seeds and more effort follow, on the helper workers when there are any, and the best one is kept.
 import { partLoops, allowedAngles } from "./format.js";
 import { checkLayout, lastSheetUse } from "./check.js";
-import { initSync, solve_json } from "./sparrow/glue.js";
+import { initSync, solve_json, solve_json_watch } from "./sparrow/glue.js";
 import { WASM } from "./sparrow/wasm.js";
 import { QUIET } from "./packer.js";
 import { holding } from "./shapes.js";
@@ -76,9 +76,24 @@ function anglesFor(part, step) {
   return Array.from({ length: Math.round(360 / step) }, (_, i) => i * step);
 }
 
-/** Runs one request here: { sheets, placements: [{ part, sheet, x, y, angle, flip }], unplaced, rounds }. */
+/** Where a watched pass's frames go (`watch`): one sink at a time, set before the pass runs here. */
+let frameSink = null;
+
+/** Sends the frames of the next requests with `watch: true` that run here to `sink(frame)` (null: none). */
+export function watch(sink) {
+  frameSink = sink;
+}
+
+/**
+ * Runs one request here: { sheets, placements: [{ part, sheet, x, y, angle, flip }], unplaced, rounds }. With
+ * `watch: true` and a sink (`watch`), also frames of it working: { sheet, stage, part, placements } (engine-sparrow's Frame).
+ */
 export function solve(req) {
   if (!ready()) throw new Error("nest-pack: the sparrow engine can't run here");
+  if (req.watch && frameSink) {
+    const sink = frameSink;
+    return JSON.parse(solve_json_watch(JSON.stringify(req), (text) => sink(JSON.parse(text))));
+  }
   return JSON.parse(solve_json(JSON.stringify(req)));
 }
 
@@ -114,7 +129,7 @@ function better(a, b) {
  * busy. Passes are taken in order, so a seed gives the same layouts at the same try counts.
  */
 export async function pack(data, options = {}) {
-  const { onBest = () => {}, onProgress = () => {}, quietMs = QUIET, maxTries = Infinity, shouldStop = () => false } = options;
+  const { onBest = () => {}, onProgress = () => {}, quietMs = QUIET, maxTries = Infinity, shouldStop = () => false, onFrame } = options;
   const base = typeof options.seed === "number" ? options.seed >>> 0 : hash(String(options.seed ?? JSON.stringify(data)));
   const run = options.run || ((task, payload) => Promise.resolve(tasks[task](payload)));
   const inFlight = Math.max(1, options.helpers || 0);
@@ -130,13 +145,26 @@ export async function pack(data, options = {}) {
   let best = null, tries = 0, rejected = 0, last = Date.now(), tooBig = [];
   const queue = [];
   let next = 0;
+  // Watching (onFrame): every pass runs here, one after the other, its frames as layouts (copies numbered as placed),
+  // with the part being pushed in (or given up on) by id.
+  const watching = !!onFrame;
   const send = () => {
     const pass = next++;
     const { step, ...options } = passOptions(pass);
-    queue.push(run("solve", { ...req, ...options, parts: partsAt(step), seed: (base + pass * 0x9e3779b9) >>> 0 }));
+    const payload = { ...req, ...options, parts: partsAt(step), seed: (base + pass * 0x9e3779b9) >>> 0 };
+    if (watching) {
+      watch((f) => onFrame({
+        pass, sheet: f.sheet, stage: f.stage, part: f.part === null ? null : data.parts[f.part].id,
+        layout: toLayout(data, { placements: f.placements }),
+      }));
+      // (every frame: a pass takes well under a second, so the host plays them back at its own pace)
+      queue.push(Promise.resolve(tasks.solve({ ...payload, watch: true, frame_ms: 0 })));
+    } else {
+      queue.push(run("solve", payload));
+    }
   };
   for (;;) {
-    while (queue.length < inFlight && next < maxTries) send();
+    while (queue.length < (watching ? 1 : inFlight) && next < maxTries) send();
     const answer = await queue.shift();
     tries++;
     if (!answer.placements.length) {

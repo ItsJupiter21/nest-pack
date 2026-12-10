@@ -25,7 +25,7 @@ use sparrow::eval::sample_eval::SampleEval;
 use sparrow::optimizer::separator::{Separator, SeparatorConfig};
 use sparrow::sample::search::search_placement;
 use sparrow::sample::uniform_sampler::UniformBBoxSampler;
-use sparrow::util::listener::DummySolListener;
+use sparrow::util::listener::{ReportType, SolutionListener};
 use sparrow::util::terminator::{BasicTerminator, Terminator};
 use std::time::Duration;
 
@@ -79,6 +79,12 @@ pub struct Request {
     /// sparrow's separator workers (rayon); 1 in a browser worker.
     #[serde(default = "one")]
     pub workers: usize,
+    /// Frames for watching it work (`solve_watching`), at most one per this many ms (but every push given up).
+    #[serde(default = "frame_ms")]
+    pub frame_ms: f64,
+}
+fn frame_ms() -> f64 {
+    40.0
 }
 fn one() -> usize {
     1
@@ -118,6 +124,60 @@ pub struct Answer {
     /// Copies left over (one entry per copy): parts no sheet could take.
     pub unplaced: Vec<usize>,
     pub rounds: Vec<Round>,
+}
+
+/// What a pass looks like right now, for watching it work: the sheets done and the one being filled, which may have parts
+/// overlapping while sparrow's separator moves them apart. `stage`: "place" (copies put where they fit), "push" (a copy
+/// pushed in, the others moved aside), "gave up" (the push failed: that copy waits for a later sheet), "press" (the last
+/// sheet pressed towards x = 0). `part`: the part being pushed in or given up on.
+#[derive(Serialize, Clone, Debug)]
+pub struct Frame {
+    pub sheet: usize,
+    pub stage: &'static str,
+    pub part: Option<usize>,
+    pub placements: Vec<Placement>,
+}
+
+/// Where frames go while a pass is watched: nowhere when `sink` is None (no cost then).
+pub struct Watch<'a, 's> {
+    sink: Option<&'s mut dyn FnMut(&Frame)>,
+    parts: &'a [Part],
+    every: Duration,
+    last: Option<Instant>,
+    /// The sheets already filled, and the one being filled.
+    done: Vec<Placement>,
+    sheet: usize,
+    inset: f64,
+}
+
+impl Watch<'_, '_> {
+    /// Whether a frame is wanted now (watched, and the last one long enough ago).
+    fn due(&self) -> bool {
+        self.sink.is_some() && self.last.is_none_or(|t| t.elapsed() >= self.every)
+    }
+
+    fn show(&mut self, sol: &SPSolution, stage: &'static str, part: Option<usize>) {
+        let Some(sink) = self.sink.as_mut() else { return };
+        let mut placements = self.done.clone();
+        placements.extend(placed(sol).iter().map(|p| to_layout(p, &self.parts[p.part], self.sheet, self.inset)));
+        sink(&Frame { sheet: self.sheet, stage, part, placements });
+        self.last = Some(Instant::now());
+    }
+}
+
+/// sparrow's reports during a separation: each closer-to-clear state is a frame (when one is due).
+struct Seen<'w, 'a, 's> {
+    watch: &'w mut Watch<'a, 's>,
+    stage: &'static str,
+    part: Option<usize>,
+}
+
+impl SolutionListener for Seen<'_, '_, '_> {
+    fn report(&mut self, _report: ReportType, solution: &SPSolution) {
+        if self.watch.due() {
+            self.watch.show(solution, self.stage, self.part);
+        }
+    }
 }
 
 /// A placed copy from jagua-rs: its part, mirror across the x axis, turn (degrees), move, in strip coordinates.
@@ -252,7 +312,7 @@ fn until(deadline: Instant) -> BasicTerminator {
 /// first, sparrow's order), then the ones left over, each pushed in by sparrow's separator, which moves the parts
 /// apart again or gives up (the copy is then left for a later sheet). `effort`: how many failed pushes in a row end it.
 #[allow(clippy::too_many_arguments)]
-fn fill_sheet(instance: &SPInstance, length: f32, samples: usize, effort: usize, iters: usize, workers: usize, rng: &mut Xoshiro256PlusPlus, deadline: Instant) -> Result<SPProblem> {
+fn fill_sheet(instance: &SPInstance, length: f32, samples: usize, effort: usize, iters: usize, workers: usize, rng: &mut Xoshiro256PlusPlus, deadline: Instant, watch: &mut Watch) -> Result<SPProblem> {
     let mut prob = SPProblem::new(instance.clone())?;
     prob.change_strip_width(length)?;
     let key = |id: &usize| {
@@ -279,6 +339,9 @@ fn fill_sheet(instance: &SPInstance, length: f32, samples: usize, effort: usize,
             Some((d_transf, SampleEval::Clear { .. })) => {
                 prob.place_item(SPPlacement { item_idx: idx, d_transf });
                 used += item.shape_cd().area();
+                if watch.due() {
+                    watch.show(&prob.save(), "place", None);
+                }
             }
             _ => rest.push(idx),
         }
@@ -295,9 +358,13 @@ fn fill_sheet(instance: &SPInstance, length: f32, samples: usize, effort: usize,
         }
         let Some(sampler) = UniformBBoxSampler::new(bbox, item, bbox) else { continue };
         let saved = prob.save();
+        let part = Some(item.external_id() as usize);
         prob.place_item(SPPlacement { item_idx: idx, d_transf: sampler.sample(rng) });
+        if watch.due() {
+            watch.show(&prob.save(), "push", part);
+        }
         let mut sep = Separator::new(prob, Xoshiro256PlusPlus::seed_from_u64(rng.next_u64()), push_config(workers, iters));
-        sep.separate(&until(deadline), &mut DummySolListener);
+        sep.separate(&until(deadline), &mut Seen { watch, stage: "push", part });
         let clear = sep.ct.get_total_loss() == 0.0;
         prob = sep.prob;
         if clear {
@@ -305,6 +372,9 @@ fn fill_sheet(instance: &SPInstance, length: f32, samples: usize, effort: usize,
         } else {
             prob.restore(&saved);
             fails += 1;
+            if watch.sink.is_some() {
+                watch.show(&saved, "gave up", part);
+            }
         }
     }
     Ok(prob)
@@ -313,7 +383,7 @@ fn fill_sheet(instance: &SPInstance, length: f32, samples: usize, effort: usize,
 /// The last sheet pressed towards x = 0: the strip is cut to the rightmost part, then shortened step by step, each step
 /// followed by sparrow's separator (as light as a push: `iters`); a step that can't be separated is undone and halved.
 /// `tries`: failed steps allowed.
-fn press_left(mut prob: SPProblem, tries: usize, iters: usize, workers: usize, rng: &mut Xoshiro256PlusPlus, deadline: Instant) -> Result<SPSolution> {
+fn press_left(mut prob: SPProblem, tries: usize, iters: usize, workers: usize, rng: &mut Xoshiro256PlusPlus, deadline: Instant, watch: &mut Watch) -> Result<SPSolution> {
     prob.fit_strip()?;
     let mut best = prob.save();
     let mut sep = Separator::new(prob, Xoshiro256PlusPlus::seed_from_u64(rng.next_u64()), push_config(workers, iters));
@@ -325,9 +395,12 @@ fn press_left(mut prob: SPProblem, tries: usize, iters: usize, workers: usize, r
         if sep.change_strip_width(best.strip_width() * (1.0 - step), None).is_err() {
             break;
         }
-        sep.separate(&until(deadline), &mut DummySolListener);
+        sep.separate(&until(deadline), &mut Seen { watch, stage: "press", part: None });
         if sep.ct.get_total_loss() == 0.0 {
             best = sep.prob.save();
+            if watch.due() {
+                watch.show(&best, "press", None);
+            }
         } else {
             step /= 2.0;
             fails += 1;
@@ -355,6 +428,12 @@ fn placed(prob_solution: &SPSolution) -> Vec<Placed> {
 /// Fills sheets one by one until every copy is placed. `effort` sets how hard each sheet is filled; the last sheet
 /// is then pressed towards x = 0 for `compress` seconds, to leave a clean strip. `seconds` only caps the whole.
 pub fn solve(req: &Request) -> Result<Answer> {
+    solve_watching(req, None)
+}
+
+/// `solve`, with frames of it working sent to `frames` (`Frame`): the same layout for the same request and seed, as
+/// frames only read the state (but take time, so a `seconds` cap may cut it shorter).
+pub fn solve_watching(req: &Request, frames: Option<&mut dyn FnMut(&Frame)>) -> Result<Answer> {
     if req.parts.is_empty() {
         bail!("no parts");
     }
@@ -372,6 +451,7 @@ pub fn solve(req: &Request) -> Result<Answer> {
     let mut placements = Vec::new();
     let mut rounds = Vec::new();
     let mut sheet = 0;
+    let mut watch = Watch { sink: frames, parts: &req.parts, every: Duration::from_secs_f64(req.frame_ms.max(0.0) / 1000.0), last: None, done: Vec::new(), sheet: 0, inset };
     // The parts are read once (their outlines simplified, their diameters and poles worked out); each sheet's instance
     // shares them, with the copies still left.
     let all = cached_instance(req, &left, height)?;
@@ -380,19 +460,23 @@ pub fn solve(req: &Request) -> Result<Answer> {
         let items = all.items.iter().map(|(item, _)| (item.clone(), left[item.external_id() as usize] as usize)).collect();
         let inst = SPInstance::new(items, all.base_strip);
         let n_parts = inst.total_item_qty();
-        let prob = fill_sheet(&inst, length as f32, req.samples, req.effort, req.iters, req.workers, &mut rng, deadline)?;
+        watch.sheet = sheet;
+        let prob = fill_sheet(&inst, length as f32, req.samples, req.effort, req.iters, req.workers, &mut rng, deadline, &mut watch)?;
         let mut solution = prob.save();
         if prob.n_placed_items() == 0 {
             break; // nothing fits on a sheet: leave the rest unplaced
         }
         if prob.n_placed_items() == n_parts && req.compress > 0 {
             // the last sheet: pressed towards x = 0, for a clean strip at the right
-            solution = press_left(prob, req.compress, req.iters, req.workers, &mut rng, deadline)?;
+            solution = press_left(prob, req.compress, req.iters, req.workers, &mut rng, deadline, &mut watch)?;
         }
         let these = placed(&solution);
         for p in &these {
             placements.push(to_layout(p, &req.parts[p.part], sheet, inset));
             left[p.part] -= 1;
+        }
+        if watch.sink.is_some() {
+            watch.done = placements.clone();
         }
         let right = these.iter().map(|p| {
             let part = &req.parts[p.part];
@@ -411,5 +495,19 @@ pub fn solve(req: &Request) -> Result<Answer> {
 pub fn solve_json(request: &str) -> Result<String, wasm_bindgen::JsValue> {
     let req: Request = serde_json::from_str(request).map_err(|e| wasm_bindgen::JsValue::from_str(&e.to_string()))?;
     let answer = solve(&req).map_err(|e| wasm_bindgen::JsValue::from_str(&format!("{e:#}")))?;
+    serde_json::to_string(&answer).map_err(|e| wasm_bindgen::JsValue::from_str(&e.to_string()))
+}
+
+/// `solve_json`, calling `frame` with each `Frame` as JSON while it works (watching it work).
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn solve_json_watch(request: &str, frame: &js_sys::Function) -> Result<String, wasm_bindgen::JsValue> {
+    let req: Request = serde_json::from_str(request).map_err(|e| wasm_bindgen::JsValue::from_str(&e.to_string()))?;
+    let mut sink = |f: &Frame| {
+        if let Ok(text) = serde_json::to_string(f) {
+            let _ = frame.call1(&wasm_bindgen::JsValue::NULL, &wasm_bindgen::JsValue::from_str(&text));
+        }
+    };
+    let answer = solve_watching(&req, Some(&mut sink)).map_err(|e| wasm_bindgen::JsValue::from_str(&format!("{e:#}")))?;
     serde_json::to_string(&answer).map_err(|e| wasm_bindgen::JsValue::from_str(&e.to_string()))
 }

@@ -1,14 +1,16 @@
 // The nest-pack page: paste the export from Nest's External tab (or open its Link), nest it with nest-pack (../src/,
 // the same files as the package), show the best layout so far.
-import { parseExport, startNesting, checkLayout, lastSheetUse, svg } from "../src/index.js";
+import { parseExport, startNesting, checkLayout, lastSheetUse, svg, partLoops, place, box, gap } from "../src/index.js";
 
 const $ = (id) => document.getElementById(id);
 
 // #nest=<export> (the Link box in Nest's External tab) fills in the export and starts nesting. The address then goes
-// back to the plain page, so a reload or a bookmark does not carry the parts. #demo loads the demo, and stays.
+// back to the plain page, so a reload or a bookmark does not carry the parts. #demo loads the demo, and stays; #watch
+// loads it with Watch it work on.
 function fromHash() {
   const hash = location.hash;
   if (hash === "#demo") { loadDemo(); return; }
+  if (hash === "#watch") { $("nestwatch").checked = true; loadDemo(); return; }
   if (!hash.startsWith("#nest=")) return;
   history.replaceState(null, "", location.pathname + location.search);
   let text = hash.slice("#nest=".length);
@@ -38,6 +40,85 @@ function stopNesting() {
   if (nesting) nesting.stop();
   nesting = null;
   clearInterval(timer);
+  liveOn = false;
+  liveQueue = [];
+  $("nestlive").hidden = true;
+}
+
+// ---------------------------------------------------------------- watch it work
+
+// The engine sends every step, far faster than the eye: they are played back at a pace that can be followed, behind
+// the packing itself. A try is played to its end; the next one played is the newest try already finished (one where
+// parts are pushed in, when there is one), so the tries in between are skipped.
+let liveQueue = [];
+let livePlaying = false;
+let liveOn = false;
+let playingPass = -1;
+/** ms each kind of step stays on screen. */
+const STEP_MS = { place: 45, push: 170, press: 60, "gave up": 1200 };
+
+/** A frame's copies on its sheet, placed, each with mark "hot" when it overlaps another (or is too close to it). */
+function framePlaced(frame) {
+  const d = data.settings.distance;
+  const byId = new Map(data.parts.map((p) => [p.id, p]));
+  const items = frame.layout.placements.filter((p) => p.sheet === frame.sheet).map((pl) => {
+    const part = byId.get(pl.id);
+    const loops = partLoops(part, "coarse");
+    const flip = !!pl.flip;
+    const outline = place(loops.outline, pl.angle, pl.x, pl.y, flip, part.w);
+    return {
+      id: pl.id, copy: pl.copy, sheet: 0, angle: pl.angle, flip, outline,
+      holes: loops.holes.map((h) => place(h, pl.angle, pl.x, pl.y, flip, part.w)), box: box(outline),
+    };
+  });
+  for (let i = 0; i < items.length; i++) {
+    for (let j = i + 1; j < items.length; j++) {
+      const a = items[i].box, b = items[j].box;
+      if (a.x0 > b.x1 + d || b.x0 > a.x1 + d || a.y0 > b.y1 + d || b.y0 > a.y1 + d) continue;
+      if (gap(items[i], items[j]) < d - 0.05) items[i].mark = items[j].mark = "hot";
+    }
+  }
+  return items;
+}
+
+function drawLive(frame) {
+  const items = framePlaced(frame);
+  const hot = items.filter((p) => p.mark).length;
+  $("nestliveview").innerHTML = svg(data, items, 1).replace(">Sheet 1<", `>Sheet ${frame.sheet + 1}<`);
+  const where = `Try ${frame.pass + 1}, sheet ${frame.sheet + 1}: `;
+  const line = $("nestlivestate");
+  line.classList.toggle("stuck", frame.stage === "gave up");
+  line.textContent = where + (
+    frame.stage === "gave up" ? `"${frame.part}" got stuck, so it is taken out again: it waits for a later sheet.` :
+    frame.stage === "place" ? "putting each part where it fits." :
+    frame.stage === "push" ? `pushing "${frame.part}" in; the others move aside` + (hot ? ` (${plural(hot, "part")} overlapping).` : ".") :
+    "pressing the last sheet to the left, for a clean offcut" + (hot ? ` (${plural(hot, "part")} overlapping).` : "."));
+}
+
+/** The next frame to show: the rest of the try being played, then the newest finished try (see above). */
+function nextLiveFrame() {
+  if (liveQueue.length && liveQueue[0].pass !== playingPass) {
+    const newest = liveQueue[liveQueue.length - 1].pass;
+    const done = liveQueue.filter((f) => f.pass < newest);
+    const pushing = done.filter((f) => f.stage === "push" || f.stage === "gave up");
+    const pick = (pushing.length ? pushing : done).reduce((p, f) => Math.max(p, f.pass), -1);
+    playingPass = pick >= 0 ? pick : newest;
+    liveQueue = liveQueue.filter((f) => f.pass >= playingPass);
+  }
+  return liveQueue.shift();
+}
+
+function playLive() {
+  if (!liveOn || !liveQueue.length) { livePlaying = false; return; }
+  livePlaying = true;
+  const frame = nextLiveFrame();
+  drawLive(frame);
+  setTimeout(playLive, STEP_MS[frame.stage] ?? 100);
+}
+
+function onFrame(frame) {
+  liveQueue.push(frame);
+  if (!livePlaying) playLive();
 }
 
 function showState() {
@@ -122,6 +203,13 @@ function start() {
   $("nestcopy").disabled = true;
   $("nestmissing").hidden = true;
   $("nestcard").hidden = false;
+  const watching = $("nestwatch").checked;
+  $("nestlive").hidden = !watching;
+  $("nestliveview").innerHTML = "";
+  $("nestlivestate").textContent = watching ? "Starting..." : "";
+  liveOn = watching;
+  liveQueue = [];
+  playingPass = -1;
   showState();
   timer = setInterval(showState, 100);
   // The seed is the text as pasted, spaces and all: the same text runs the same tries, and a space anywhere runs others.
@@ -129,6 +217,8 @@ function start() {
     seed: $("nestin").value,
     onBest: (b) => { best = b; tries = b.tries; showBest(); showState(); },
     onProgress: (p) => { tries = p.tries; },
+    // (watching runs one worker, one try at a time: slower, but every move can be seen)
+    ...(watching ? { onFrame } : {}),
   });
   nesting = run;
   run.done.then((result) => {
@@ -142,6 +232,7 @@ function start() {
     if (nesting !== run) return;
     ended = "The browser could not run the nesting.";
     nesting = null;
+    $("nestlive").hidden = true;
     clearInterval(timer);
     showState();
   });

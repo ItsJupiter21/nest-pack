@@ -71,3 +71,21 @@ test("sparrow: when no part fits, it says so (none), as SVGnest's packer does", 
   assert.equal(result.best, null);
   assert.deepEqual(result.tooBig, ["Humps"]);
 });
+
+test("sparrow: watching it work sends frames and finds the same layouts", async () => {
+  // a tight sheet, so copies are pushed in and some given up on
+  const data = parsed(exportOf([lPart({ copies: 30 })], { sheet: { width: 400, height: 300, margin: 5 }, distance: 3, grain: "width" }));
+  const frames = [];
+  const watched = await sparrow.pack(data, { maxTries: 2, seed: 7, onFrame: (f) => frames.push(f) });
+  const plain = await sparrow.pack(data, { maxTries: 2, seed: 7 });
+  assert.deepEqual(watched.best.layout, plain.best.layout, "frames only look: the same layout");
+  assert.ok(frames.length > 3, `frames (${frames.length})`);
+  const stages = new Set(frames.map((f) => f.stage));
+  for (const s of stages) assert.ok(["place", "push", "gave up", "press"].includes(s), s);
+  assert.ok(stages.has("place") && stages.has("push"), [...stages].join(", "));
+  for (const f of frames) {
+    assert.ok(f.pass === 0 || f.pass === 1);
+    assert.ok(f.layout.placements.every((p) => p.sheet <= f.sheet && p.id === "L"));
+    if (f.stage === "push" || f.stage === "gave up") assert.equal(f.part, "L");
+  }
+});

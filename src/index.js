@@ -13,6 +13,9 @@ export const API_VERSION = 1;
  * Packs a parsed export in web workers. Options:
  *   onBest({ layout, sheets, tries, tooBig }) for every better layout (each has passed checkLayout);
  *   onProgress({ tries, rejected }); quietMs: stop after this long without a better layout; seed: see README;
+ *   onFrame({ pass, sheet, stage, part, layout }): watch it work (one worker, slower): every step of the pass being
+ *     worked out, faster than the eye (play them back), parts overlapping while they are moved apart (not checked:
+ *     never for Onshape);
  *   workers: how many workers in all (default: the cores; hosts that share the page should use fewer), helpers: the
  *     older way to say it (workers - 1);
  *   createWorker: () => Worker, for hosts whose bundler builds workers itself: a Worker of nest-pack's one worker file
@@ -20,9 +23,10 @@ export const API_VERSION = 1;
  * Gives { stop(), done }: done resolves with the last best ({ layout, sheets, tooBig, tries, stopped, none }) when the
  * packing stops by itself or stop() is called, and rejects when a worker breaks the run.
  */
-export function startNesting(data, { onBest, onProgress, quietMs, seed, workers, helpers, createWorker } = {}) {
+export function startNesting(data, { onBest, onProgress, onFrame, quietMs, seed, workers, helpers, createWorker } = {}) {
   const cores = (typeof navigator !== "undefined" && navigator.hardwareConcurrency) || 4;
-  const total = workers ?? (helpers !== undefined ? helpers + 1 : Math.max(2, cores));
+  // (watching it work runs one pass at a time, in one worker, so its frames come in order)
+  const total = onFrame ? 1 : workers ?? (helpers !== undefined ? helpers + 1 : Math.max(2, cores));
   const count = Math.max(0, Math.floor(total) - 1);
   const make = createWorker || (() => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }));
   const main = make();
@@ -48,6 +52,8 @@ export function startNesting(data, { onBest, onProgress, quietMs, seed, workers,
     if (m.type === "best") {
       best = m; tries = m.tries; tooBig = m.tooBig;
       if (onBest) onBest(m);
+    } else if (m.type === "frame") {
+      if (onFrame) onFrame(m.frame);
     } else if (m.type === "progress") {
       tries = m.tries;
       if (onProgress) onProgress(m);
@@ -60,7 +66,7 @@ export function startNesting(data, { onBest, onProgress, quietMs, seed, workers,
     end();
     fail(new Error(event.message || "The packing worker failed"));
   };
-  main.postMessage({ role: "main", data, quietMs, seed, ports }, ports);
+  main.postMessage({ role: "main", data, quietMs, seed, ports, watch: !!onFrame }, ports);
   return {
     done,
     stop() {

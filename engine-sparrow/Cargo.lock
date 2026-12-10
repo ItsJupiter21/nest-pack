@@ -346,6 +346,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "jagua-rs",
+ "js-sys",
  "log",
  "ordered-float",
  "rand",
