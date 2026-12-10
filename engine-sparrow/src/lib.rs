@@ -10,15 +10,24 @@
 //! move; `to_layout` converts.
 
 use anyhow::{Context, Result, bail};
+use jagua_rs::Instant;
 use jagua_rs::io::import::Importer;
+use jagua_rs::probs::spp::entities::{SPInstance, SPPlacement, SPProblem, SPSolution};
 use jagua_rs::probs::spp::io::ext_repr::ExtSPInstance;
-use rand::SeedableRng;
+use ordered_float::OrderedFloat;
 use rand::rngs::Xoshiro256PlusPlus;
+use rand::{Rng, SeedableRng};
 use serde::{Deserialize, Serialize};
 use sparrow::config::DEFAULT_SPARROW_CONFIG;
+use sparrow::consts::LBF_SAMPLE_CONFIG;
+use sparrow::eval::lbf_evaluator::LBFEvaluator;
+use sparrow::eval::sample_eval::SampleEval;
 use sparrow::optimizer::optimize;
+use sparrow::optimizer::separator::{Separator, SeparatorConfig};
+use sparrow::sample::search::search_placement;
+use sparrow::sample::uniform_sampler::UniformBBoxSampler;
 use sparrow::util::listener::DummySolListener;
-use sparrow::util::terminator::BasicTerminator;
+use sparrow::util::terminator::{BasicTerminator, Terminator};
 use std::time::Duration;
 
 /// mm more than the distance between parts and the margin, for rounding positions to 0.001 mm (nest-pack's EXTRA × 2).
@@ -49,8 +58,24 @@ pub struct Request {
     pub sheet: Sheet,
     pub distance: f64,
     pub parts: Vec<Part>,
-    /// Time for all of it.
+    /// A cap on the time for all of it (the layout is the same for the same seed and effort while it isn't reached).
     pub seconds: f64,
+    /// Failed pushes in a row that end a sheet: more fills sheets better and takes longer.
+    #[serde(default = "effort")]
+    pub effort: usize,
+    /// Places tried for each copy when it is first placed (sparrow's default is 1000).
+    #[serde(default = "samples")]
+    pub samples: usize,
+    /// The separator's iterations without improvement before a push counts as failed.
+    #[serde(default = "iters")]
+    pub iters: usize,
+    /// The parts' fail-fast poles: (at most, once this much is covered), as jagua-rs's SPSurrogateConfig; fewer read
+    /// in faster and check collisions slower.
+    #[serde(default)]
+    pub poles: Option<[(usize, f32); 3]>,
+    /// Seconds to shorten the last sheet's strip (0: not at all).
+    #[serde(default)]
+    pub compress: f64,
     pub seed: u64,
     /// sparrow's separator workers (rayon); 1 in a browser worker.
     #[serde(default = "one")]
@@ -58,6 +83,15 @@ pub struct Request {
 }
 fn one() -> usize {
     1
+}
+fn samples() -> usize {
+    1000
+}
+fn iters() -> usize {
+    50
+}
+fn effort() -> usize {
+    3
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -131,9 +165,8 @@ fn to_layout(p: &Placed, part: &Part, sheet: usize, inset: f64) -> Placement {
     Placement { part: p.part, sheet, x: round(x + inset), y: round(y + inset), angle: round(snapped), flip: p.reflected }
 }
 
-/// Packs the given copies as one strip `height` high; gives the placed copies and the strip's length.
-fn strip(req: &Request, copies: &[u64], height: f64, seconds: f64, seed: u64) -> Result<(Vec<Placed>, f64)> {
-    let separation = req.distance + SLACK;
+/// The strip instance for the given copies (parts with none left are not in it), `height` high.
+fn instance(req: &Request, copies: &[u64], height: f64) -> Result<SPInstance> {
     let items: Vec<serde_json::Value> = req
         .parts
         .iter()
@@ -155,31 +188,126 @@ fn strip(req: &Request, copies: &[u64], height: f64, seconds: f64, seed: u64) ->
     let ext: ExtSPInstance = serde_json::from_value(serde_json::json!({
         "name": "sheet",
         // (the instance's separation is the one import_instance uses: it overrides the importer's)
-        "min_item_separation": separation,
+        "min_item_separation": req.distance + SLACK,
         "items": items,
         "strip_height": height,
     }))
     .context("building the strip")?;
-    let mut config = DEFAULT_SPARROW_CONFIG;
-    config.expl_cfg.separator_config.n_workers = req.workers;
-    config.cmpr_cfg.separator_config.n_workers = req.workers;
-    config.expl_cfg.time_limit = Duration::from_secs_f64(seconds * 0.8);
-    config.cmpr_cfg.time_limit = Duration::from_secs_f64(seconds * 0.2);
-    let importer = Importer::new(config.cde_config, config.poly_simpl_tolerance, config.narrow_concavity_cutoff_ratio);
-    let instance = jagua_rs::probs::spp::io::import_instance(&importer, &ext)?;
-    let rng = Xoshiro256PlusPlus::seed_from_u64(seed);
-    let solution = optimize(
-        instance,
-        rng,
-        &mut DummySolListener,
-        &mut BasicTerminator::new(),
-        &config.expl_cfg,
-        &config.cmpr_cfg,
-        None,
-    )?;
-    let out = jagua_rs::probs::spp::io::export(&solution, *sparrow::EPOCH);
-    let placed = out
-        .layout
+    let mut cde = DEFAULT_SPARROW_CONFIG.cde_config;
+    if let Some(limits) = req.poles {
+        cde.item_surrogate_config.n_pole_limits = limits;
+    }
+    let c = &DEFAULT_SPARROW_CONFIG;
+    let importer = Importer::new(cde, c.poly_simpl_tolerance, c.narrow_concavity_cutoff_ratio);
+    jagua_rs::probs::spp::io::import_instance(&importer, &ext)
+}
+
+/// The separator for pushing one copy in: a lighter search than sparrow's exploration (a push that fails costs this).
+fn push_config(workers: usize, iters: usize) -> SeparatorConfig {
+    let mut c = separator_config(workers);
+    c.iter_no_imprv_limit = iters;
+    c.strike_limit = 2;
+    c
+}
+
+thread_local! {
+    /// The last parts read in, by what they were read from: later passes on the same export skip reading them again.
+    static PARTS: std::cell::RefCell<Option<(u64, SPInstance)>> = const { std::cell::RefCell::new(None) };
+}
+
+fn cached_instance(req: &Request, copies: &[u64], height: f64) -> Result<SPInstance> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    serde_json::to_string(&(&req.parts.iter().map(|p| (&p.outline, &p.angles, p.flip, p.copies)).collect::<Vec<_>>(), req.distance, height, req.poles))?
+        .hash(&mut h);
+    let key = h.finish();
+    if let Some(hit) = PARTS.with(|c| c.borrow().as_ref().filter(|(k, _)| *k == key).map(|(_, i)| i.clone())) {
+        return Ok(hit);
+    }
+    let fresh = instance(req, copies, height)?;
+    PARTS.with(|c| *c.borrow_mut() = Some((key, fresh.clone())));
+    Ok(fresh)
+}
+
+fn separator_config(workers: usize) -> SeparatorConfig {
+    let mut c = DEFAULT_SPARROW_CONFIG.expl_cfg.separator_config;
+    c.n_workers = workers.max(1);
+    c.log_level = log::Level::Trace;
+    c
+}
+
+fn until(deadline: Instant) -> BasicTerminator {
+    let mut t = BasicTerminator::new();
+    t.new_timeout(deadline.saturating_duration_since(Instant::now()));
+    t
+}
+
+/// One sheet `length` long, filled from the copies in `instance`: first every copy that finds a clear spot (biggest
+/// first, sparrow's order), then the ones left over, each pushed in by sparrow's separator, which moves the parts
+/// apart again or gives up (the copy is then left for a later sheet). `effort`: how many failed pushes in a row end it.
+#[allow(clippy::too_many_arguments)]
+fn fill_sheet(instance: &SPInstance, length: f32, samples: usize, effort: usize, iters: usize, workers: usize, rng: &mut Xoshiro256PlusPlus, deadline: Instant) -> Result<SPProblem> {
+    let mut prob = SPProblem::new(instance.clone())?;
+    prob.change_strip_width(length)?;
+    let key = |id: &usize| {
+        let shape = instance.item(*id).shape_cd();
+        std::cmp::Reverse(OrderedFloat(shape.surrogate().convex_hull_area * shape.diameter()))
+    };
+    let mut order: Vec<usize> = (0..instance.items.len()).collect();
+    order.sort_by_cached_key(key);
+    let order: Vec<usize> = order.into_iter().flat_map(|id| std::iter::repeat_n(id, instance.items[id].1)).collect();
+    let mut rest = Vec::new();
+    let bbox = prob.layout().container().outer_cd().bbox();
+    let sheet_area = bbox.width() * bbox.height();
+    let mut used = 0.0;
+    let mut sample_config = LBF_SAMPLE_CONFIG;
+    sample_config.n_container_samples = samples;
+    for idx in order {
+        let item = instance.item(idx);
+        if item.shape_cd().area() > sheet_area - used {
+            rest.push(idx);
+            continue;
+        }
+        let (best, _) = search_placement(prob.layout(), item, None, LBFEvaluator::new(prob.layout(), item), sample_config, rng);
+        match best {
+            Some((d_transf, SampleEval::Clear { .. })) => {
+                prob.place_item(SPPlacement { item_idx: idx, d_transf });
+                used += item.shape_cd().area();
+            }
+            _ => rest.push(idx),
+        }
+    }
+    let mut fails = 0;
+    for idx in rest {
+        if fails >= effort || Instant::now() >= deadline {
+            break;
+        }
+        let item = instance.item(idx);
+        let used: f32 = prob.layout().placed_items().values().map(|pi| pi.item().shape_cd().area()).sum();
+        if item.shape_cd().area() > (sheet_area - used) * 0.97 {
+            continue; // no room, whatever the separator does
+        }
+        let Some(sampler) = UniformBBoxSampler::new(bbox, item, bbox) else { continue };
+        let saved = prob.save();
+        prob.place_item(SPPlacement { item_idx: idx, d_transf: sampler.sample(rng) });
+        let mut sep = Separator::new(prob, Xoshiro256PlusPlus::seed_from_u64(rng.next_u64()), push_config(workers, iters));
+        sep.separate(&until(deadline), &mut DummySolListener);
+        let clear = sep.ct.get_total_loss() == 0.0;
+        prob = sep.prob;
+        if clear {
+            fails = 0;
+        } else {
+            prob.restore(&saved);
+            fails += 1;
+        }
+    }
+    Ok(prob)
+}
+
+/// The copies in a sheet's solution, as jagua-rs exports them.
+fn placed(prob_solution: &SPSolution) -> Vec<Placed> {
+    let out = jagua_rs::probs::spp::io::export(prob_solution, *sparrow::EPOCH);
+    out.layout
         .placed_items
         .iter()
         .map(|pi| Placed {
@@ -189,11 +317,11 @@ fn strip(req: &Request, copies: &[u64], height: f64, seconds: f64, seed: u64) ->
             tx: pi.transformation.translation.0 as f64,
             ty: pi.transformation.translation.1 as f64,
         })
-        .collect();
-    Ok((placed, out.strip_width as f64))
+        .collect()
 }
 
-/// Fills sheets in rounds until every copy is placed or the time is up.
+/// Fills sheets one by one until every copy is placed. `effort` sets how hard each sheet is filled; the last sheet
+/// is then pressed towards x = 0 for `compress` seconds, to leave a clean strip. `seconds` only caps the whole.
 pub fn solve(req: &Request) -> Result<Answer> {
     if req.parts.is_empty() {
         bail!("no parts");
@@ -205,52 +333,60 @@ pub fn solve(req: &Request) -> Result<Answer> {
     let inset = req.sheet.margin + SLACK / 2.0 - separation;
     let length = req.sheet.width - 2.0 * inset;
     let height = req.sheet.height - 2.0 * inset;
-    let area = |p: &Part| {
-        let n = p.outline.len();
-        (0..n)
-            .map(|i| {
-                let (a, b) = (p.outline[i], p.outline[(i + 1) % n]);
-                a[0] * b[1] - b[0] * a[1]
-            })
-            .sum::<f64>()
-            .abs()
-            / 2.0
-    };
-    let start = std::time::Instant::now();
+    let start = Instant::now();
+    let deadline = start + Duration::from_secs_f64(req.seconds.max(0.0));
+    let mut rng = Xoshiro256PlusPlus::seed_from_u64(req.seed);
     let mut left: Vec<u64> = req.parts.iter().map(|p| p.copies).collect();
     let mut placements = Vec::new();
     let mut rounds = Vec::new();
     let mut sheet = 0;
+    // The parts are read once (their outlines simplified, their diameters and poles worked out); each sheet's instance
+    // shares them, with the copies still left.
+    let all = cached_instance(req, &left, height)?;
     while left.iter().any(|&c| c > 0) {
-        let spent = start.elapsed().as_secs_f64();
-        let time_left = req.seconds - spent;
-        if time_left <= 0.0 {
-            break;
-        }
-        // time for this round: the share of the sheets still to fill (a guess from the area, at 60% use)
-        let todo: f64 = req.parts.iter().zip(&left).map(|(p, &c)| area(p) * c as f64).sum();
-        let sheets_left = (todo / (length * height * 0.6)).ceil().max(1.0);
-        let budget = (time_left / sheets_left).max(0.5).min(time_left);
-        let t0 = std::time::Instant::now();
-        let (placed, strip_length) = strip(req, &left, height, budget, req.seed.wrapping_add(sheet as u64))?;
-        let n_parts = left.iter().sum::<u64>() as usize;
-        let last = strip_length <= length + 1e-6;
-        let mut taken = 0;
-        for p in &placed {
-            let part = &req.parts[p.part];
-            let right = part.outline.iter().map(|q| transform(p, q[0], q[1]).0).fold(f64::MIN, f64::max);
-            if last || right <= length - separation + 1e-6 {
-                placements.push(to_layout(p, part, sheet, inset));
-                left[p.part] -= 1;
-                taken += 1;
-            }
-        }
-        rounds.push(Round { parts: n_parts, placed: taken, strip: strip_length, seconds: t0.elapsed().as_secs_f64() });
-        if taken == 0 {
+        let t0 = Instant::now();
+        let items = all.items.iter().map(|(item, _)| (item.clone(), left[item.external_id() as usize] as usize)).collect();
+        let inst = SPInstance::new(items, all.base_strip);
+        let n_parts = inst.total_item_qty();
+        let prob = fill_sheet(&inst, length as f32, req.samples, req.effort, req.iters, req.workers, &mut rng, deadline)?;
+        let mut solution = prob.save();
+        if prob.n_placed_items() == 0 {
             break; // nothing fits on a sheet: leave the rest unplaced
         }
+        if prob.n_placed_items() == n_parts && req.compress > 0.0 {
+            // the last sheet: sparrow's own search, from this sheet, shortens the strip
+            let mut config = DEFAULT_SPARROW_CONFIG;
+            config.expl_cfg.separator_config = separator_config(req.workers);
+            config.cmpr_cfg.separator_config = separator_config(req.workers);
+            config.expl_cfg.time_limit = Duration::from_secs_f64(req.compress * 0.5);
+            config.cmpr_cfg.time_limit = Duration::from_secs_f64(req.compress * 0.5);
+            let rng2 = Xoshiro256PlusPlus::seed_from_u64(rng.next_u64());
+            let shorter = optimize(inst.clone(), rng2, &mut DummySolListener, &mut BasicTerminator::new(), &config.expl_cfg, &config.cmpr_cfg, Some(&solution))?;
+            if shorter.strip_width() <= solution.strip_width() && shorter.layout_snapshot().placed_items().len() == n_parts {
+                solution = shorter;
+            }
+        }
+        let these = placed(&solution);
+        for p in &these {
+            placements.push(to_layout(p, &req.parts[p.part], sheet, inset));
+            left[p.part] -= 1;
+        }
+        let right = these.iter().map(|p| {
+            let part = &req.parts[p.part];
+            part.outline.iter().map(|q| transform(p, q[0], q[1]).0).fold(f64::MIN, f64::max)
+        }).fold(0.0, f64::max);
+        rounds.push(Round { parts: n_parts, placed: these.len(), strip: right, seconds: t0.elapsed().as_secs_f64() });
         sheet += 1;
     }
     let unplaced = left.iter().enumerate().flat_map(|(i, &c)| std::iter::repeat_n(i, c as usize)).collect();
     Ok(Answer { sheets: sheet, placements, unplaced, rounds })
+}
+
+/// The browser's entry: a request as JSON in, the answer as JSON out (an error as a thrown string).
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn solve_json(request: &str) -> Result<String, wasm_bindgen::JsValue> {
+    let req: Request = serde_json::from_str(request).map_err(|e| wasm_bindgen::JsValue::from_str(&e.to_string()))?;
+    let answer = solve(&req).map_err(|e| wasm_bindgen::JsValue::from_str(&format!("{e:#}")))?;
+    serde_json::to_string(&answer).map_err(|e| wasm_bindgen::JsValue::from_str(&e.to_string()))
 }

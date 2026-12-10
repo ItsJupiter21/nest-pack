@@ -46,7 +46,7 @@ self.onmessage = (event) => {
   } else if (m.role === "main") {
     ports = m.ports || [];
     ports.forEach(listen);
-    runMain({ engine, data: m.data, quietMs: m.quietMs, seed: m.seed, run, post: (message) => postMessage(message) })
+    runMain({ engine, data: m.data, quietMs: m.quietMs, seed: m.seed, run, helpers: ports.length, post: (message) => postMessage(message) })
       .catch((error) => setTimeout(() => { throw error; }));     // to the host's onerror
   }
 };

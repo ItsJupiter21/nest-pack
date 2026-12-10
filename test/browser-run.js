@@ -40,8 +40,8 @@ try {
   let result;
   for (let i = 0; i < 600 && !result; i++) { result = await js("window.result"); if (!result) await new Promise((r) => setTimeout(r, 200)); }
   console.log(JSON.stringify(result));
-  const ok = result && !result.error && result.bests > 0 && result.problems.length === 0 && result.missing.length === 0;
-  console.log(ok ? "ok: packed in workers, the layout passes the check" : "FAILED");
+  const ok = result && !result.error && result.bests > 0 && result.engine === "sparrow" && result.problems.length === 0 && result.missing.length === 0;
+  console.log(ok ? "ok: packed in workers by the sparrow engine, the layout passes the check" : "FAILED");
   bad = ok ? 0 : 1;
   ws.close();
 } finally {

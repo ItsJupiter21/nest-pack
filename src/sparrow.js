@@ -1,0 +1,150 @@
+// The sparrow engine: sheets filled one by one with sparrow's placement search and separator (engine-sparrow/, built
+// to WebAssembly by engine-sparrow/build-wasm.sh into src/sparrow/). A first pass gives a whole layout within seconds;
+// passes with other seeds and more effort follow, on the helper workers when there are any, and the best one is kept.
+import { partLoops, allowedAngles } from "./format.js";
+import { checkLayout, lastSheetUse } from "./check.js";
+import { initSync, solve_json } from "./sparrow/glue.js";
+import { WASM } from "./sparrow/wasm.js";
+import { QUIET } from "./packer.js";
+import { holding } from "./shapes.js";
+
+/** mm: outlines are simplified this much, holding the part (at most twice this outside it), to read them in faster. */
+const HOLD = 0.1;
+/** The parts' fail-fast poles (jagua-rs's n_pole_limits): fewer than sparrow's default, to read them in faster. */
+const POLES = [[24, 0], [10, 0.8], [6, 0.9]];
+
+let loaded = null;
+
+/** Loads the WebAssembly once; false when this place can't run it (a content security policy without wasm-unsafe-eval). */
+export function ready() {
+  if (loaded === null) {
+    try {
+      const text = atob(WASM);
+      const bytes = new Uint8Array(text.length);
+      for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+      initSync({ module: bytes });
+      loaded = true;
+    } catch (error) {
+      console.warn("nest-pack: the sparrow engine can't run here", error);
+      loaded = false;
+    }
+  }
+  return loaded;
+}
+
+/**
+ * Effort per pass. The first is the quick one; then quick ones with other seeds (another last sheet) alternate with
+ * ones that push more parts onto each sheet (fewer sheets), harder as the passes go on.
+ */
+export function passOptions(pass) {
+  const round = pass >> 3;
+  switch (pass % 4) {
+    case 0: return pass === 0 ? { effort: 0, iters: 20 } : { effort: 1 + round, iters: 50 };
+    case 1: return { effort: 1, iters: 20 };
+    case 2: return { effort: 0, iters: 20 };
+    default: return { effort: 2 + round, iters: 20 };
+  }
+}
+
+/** The engine's request for an export: parts by index, outlines that hold them. */
+export function request(data, { seed = 1, pass = 0, seconds = 300 } = {}) {
+  return {
+    sheet: data.settings.sheet,
+    distance: data.settings.distance,
+    seconds,
+    seed,
+    workers: 1,
+    poles: POLES,
+    ...passOptions(pass),
+    parts: data.parts.map((p) => ({
+      outline: holding(partLoops(p, "coarse").outline, HOLD).map((q) => [q.x, q.y]),
+      w: p.w,
+      copies: p.copies,
+      angles: allowedAngles(p),
+      flip: p.up === "any",
+    })),
+  };
+}
+
+/** Runs one request here: { sheets, placements: [{ part, sheet, x, y, angle, flip }], unplaced, rounds }. */
+export function solve(req) {
+  if (!ready()) throw new Error("nest-pack: the sparrow engine can't run here");
+  return JSON.parse(solve_json(JSON.stringify(req)));
+}
+
+/** The engine's answer as a layout for Sheet layout; copies are numbered in the order they were placed. */
+export function toLayout(data, answer) {
+  const copies = new Map();
+  const placements = answer.placements.map((q) => {
+    const part = data.parts[q.part];
+    const copy = copies.get(part.id) || 0;
+    copies.set(part.id, copy + 1);
+    const placement = { id: part.id, copy, sheet: q.sheet, x: q.x, y: q.y, angle: q.angle };
+    if (q.flip) placement.flip = true;
+    placement.check = part.check;
+    return placement;
+  });
+  return { settings: data.settings, placements };
+}
+
+/** Lower is better: fewer sheets, then less of the last sheet's width used (a bigger offcut), then fewer left out. */
+function score(data, layout, placed, sheets) {
+  const missing = data.parts.reduce((n, p) => n + p.copies, 0) - layout.placements.length;
+  const use = lastSheetUse(data, placed);
+  return [missing, sheets, use ? use.used : 1, use ? use.covered : 1];
+}
+function better(a, b) {
+  for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 1e-9) return a[i] < b[i];
+  return false;
+}
+
+/**
+ * Packs until `quietMs` passes without a better layout, `maxTries` passes are done, or `shouldStop()` says so; the same interface as packer.js's
+ * pack. run(task, payload) sends a pass to a helper worker ("solve"); `helpers` says how many there are, to keep each
+ * busy. Passes are taken in order, so a seed gives the same layouts at the same try counts.
+ */
+export async function pack(data, options = {}) {
+  const { onBest = () => {}, onProgress = () => {}, quietMs = QUIET, maxTries = Infinity, shouldStop = () => false } = options;
+  const base = typeof options.seed === "number" ? options.seed >>> 0 : hash(String(options.seed ?? JSON.stringify(data)));
+  const run = options.run || ((task, payload) => Promise.resolve(tasks[task](payload)));
+  const inFlight = Math.max(1, options.helpers || 0);
+  const total = data.parts.reduce((n, p) => n + p.copies, 0);
+  if (!total) return { best: null, tries: 0, tooBig: [], none: true };
+  const req = request(data);
+  let best = null, tries = 0, rejected = 0, last = Date.now(), tooBig = [];
+  const queue = [];
+  let next = 0;
+  const send = () => {
+    const pass = next++;
+    queue.push(run("solve", { ...req, ...passOptions(pass), seed: (base + pass * 0x9e3779b9) >>> 0 }));
+  };
+  for (;;) {
+    while (queue.length < inFlight && next < maxTries) send();
+    const answer = await queue.shift();
+    tries++;
+    const layout = toLayout(data, answer);
+    const check = checkLayout(data, layout);
+    if (check.problems.length) {
+      rejected++;
+      console.warn("nest-pack: a sparrow layout failed the check", check.problems);
+    } else {
+      const s = score(data, layout, check.placed, answer.sheets);
+      if (!best || better(s, best.score)) {
+        tooBig = [...new Set(answer.unplaced.map((i) => data.parts[i].id))];
+        best = { score: s, layout, sheets: answer.sheets };
+        last = Date.now();
+        onBest({ layout, sheets: answer.sheets, tries, tooBig, engine: "sparrow" });
+      }
+    }
+    onProgress({ tries, rejected });
+    if (Date.now() - last > quietMs || tries >= maxTries || shouldStop()) return { best, tries, tooBig, none: false };
+  }
+}
+
+function hash(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+export const tasks = { solve };

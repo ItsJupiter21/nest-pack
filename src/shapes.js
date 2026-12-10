@@ -60,6 +60,27 @@ export function grow(points, by) {
   return poly;
 }
 
+/**
+ * Fewer points, still holding the whole outline: simplified within `tol` mm and grown by as much (mitred corners), so
+ * the polygon is at most 2 × tol outside the part anywhere. Counterclockwise.
+ */
+export function holding(points, tol) {
+  const fewer = simplify(points, tol);
+  if (fewer.length >= points.length) return points;
+  const offset = new ClipperLib.ClipperOffset(2, 0.25 * SCALE);
+  offset.AddPath(toClipper(fewer), ClipperLib.JoinType.jtMiter, ClipperLib.EndType.etClosedPolygon);
+  const out = new ClipperLib.Paths();
+  offset.Execute(out, tol * SCALE);
+  let best = null;
+  for (const path of out) {
+    if (!best || Math.abs(ClipperLib.Clipper.Area(path)) > Math.abs(ClipperLib.Clipper.Area(best))) best = path;
+  }
+  if (!best) return points;
+  const poly = fromClipper(best);
+  if (GeometryUtil.polygonArea(poly) < 0) poly.reverse();
+  return poly;
+}
+
 /** Where B's first point may go so that B stays outside A (from SVGnest's svgnest.js). Only the outer loop is kept. */
 export function outerNfp(A, B) {
   const Ac = toClipper(A);

@@ -7,16 +7,16 @@
   const { data, error } = parseExport(JSON.stringify(exportOf([wavePart(), rationalDisc(), lPart()])));
   if (error) window.result = { error };
   else {
-    let bests = 0;
+    let bests = 0, engine = null;
     // ?factory: the host builds the workers (createWorker, workers); without it, nest-pack's default (helpers).
     const factory = location.search.includes("factory");
     const options = factory
       ? { workers: 4, createWorker: () => new Worker(new URL("../src/worker.js", import.meta.url), { type: "module" }) }
       : { helpers: 3 };
-    const run = startNesting(data, { quietMs: 3000, onBest: () => bests++, ...options });
+    const run = startNesting(data, { quietMs: 3000, onBest: (b) => { bests++; engine = b.engine || "svgnest"; }, ...options });
     run.done.then((r) => {
       const check = r.layout ? checkLayout(data, r.layout) : null;
-      window.result = { bests, tries: r.tries, sheets: r.sheets, problems: check && check.problems, missing: check && check.missing,
+      window.result = { engine, bests, tries: r.tries, sheets: r.sheets, problems: check && check.problems, missing: check && check.missing,
         flips: r.layout ? r.layout.placements.filter((p) => p.flip).length : 0 };
     }, (e) => { window.result = { error: String(e) }; });
   }
