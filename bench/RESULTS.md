@@ -1,4 +1,4 @@
-# Bench: sparrow engine against SVGnest (2026-12-10)
+# Bench: sparrow engine against SVGnest (2026-12-10, at commit f27fcc5)
 
 `node bench/run-mt.mjs <export> <sparrow|svgnest> --seconds 60 --at 5,10,30,60` on each machine: one main thread and
 cores − 1 helper threads, as a host runs nest-pack; every layout passes `checkLayout`. The jobs are robot plates
