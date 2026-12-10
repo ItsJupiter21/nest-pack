@@ -1455,3 +1455,37 @@ export function sean()
     }
     return context;
 }
+
+// ---- holes near a curved side (Jupiter's hook and rotor plates, 2026-12-10). Run with --entry rim. ----
+
+// A disc with holes close to its rim: an outline polygon of a few points per edge cuts inside the arc there, and the holes
+// must still count as inside, so the part goes out with its outline and holes, not as its rectangle.
+export function rim()
+{
+    const c = newContext();
+    const body = disc(c, newId() + "d", 100, 6);
+    const a = 22.5 * degree;
+    drill(c, newId() + "h", body, 3, [[63.64, 63.64], [95.5 * cos(a), 95.5 * sin(a)], [0, 0]]);
+    setProperty(c, { "entities" : body, "propertyType" : PropertyType.NAME, "value" : "Rim" });
+    const part = parseJson(exportOf(c, extBase([item(body, 1)])).forTool).parts[0];
+    check(size(part.outline) > 12 || part.outline[2] != 0, "rim: the outline is the circle, not the rectangle");
+    check(part.holes != undefined && size(part.holes) == 3, "rim: all three holes go out (" ~ (part.holes == undefined ? 0 : size(part.holes)) ~ ")");
+    // A rounded corner (an open arc, 90 degrees, R 100) with a small hole 0.6 mm inside it, half way along one of its four
+    // chords, and the same plate mirrored so the arc runs the other way round.
+    const a2 = -33.75 * degree;
+    for (var side in [1, -1])
+    {
+        const curves = [[1, 0, 0, side * 100, 0], [2, side * 100, 0, side * 170.710678, 29.289322, side * 200, 100], [1, side * 200, 100, 0, 100], [1, 0, 100, 0, 0],
+                [3, side * (100 + 98.9 * cos(a2)), 100 + 98.9 * sin(a2), 0.5]];
+        const plate = plateFromCurves(c, newId() + ("corner" ~ (side + 1)), curves, 6);
+        setProperty(c, { "entities" : plate, "propertyType" : PropertyType.NAME, "value" : "Corner" ~ side });
+        const corner = parseJson(exportOf(c, extBase([item(plate, 1)])).forTool).parts[0];
+        var bulges = 0;
+        for (var i = 2; i < size(corner.outline); i += 3)
+            if (corner.outline[i] != 0)
+                bulges += 1;
+        check(bulges == 1 && corner.holes != undefined && size(corner.holes) == 1,
+            "rim: the rounded corner's plate (" ~ (side > 0 ? "as drawn" : "mirrored") ~ ") goes out with its outline and its hole");
+    }
+    return c;
+}

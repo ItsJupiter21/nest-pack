@@ -226,10 +226,73 @@ function nestLevelValid(loops) returns boolean
 {
     if (loops == undefined || size(loops) == 0)
         return false;
+    var fine = undefined;
     for (var i = 1; i < size(loops); i += 1)
         if (!nestInPolygon(loops[i].polygon[0], loops[0].polygon))
-            return false;
+        {
+            // Four points an edge cut inside a long arc: a hole near a curved side can lie outside that polygon and still
+            // be inside the part (Jupiter's hook plates, 2026-12-10). Asked again of the arcs followed closely.
+            if (fine == undefined)
+                fine = nestFinePolygon(loops[0]);
+            if (!nestInPolygon(loops[i].polygon[0], fine))
+                return false;
+        }
     return true;
+}
+
+// A loop's polygon with its arcs followed to within NEST_NEAR (its other edges as in "polygon").
+function nestFinePolygon(loop is map) returns array
+{
+    var polygon = [];
+    for (var e in loop.edges)
+    {
+        const arc = e.kind == "arc" ? nestArcOf(e) : undefined;
+        if (arc == undefined)
+        {
+            for (var k = 0; k < 4; k += 1)
+                polygon = append(polygon, e.points[k]);
+            continue;
+        }
+        const step = 2 * acos(max(-1, 1 - NEST_NEAR / arc.r)) / radian;
+        const n = min(2000, max(4, ceil(abs(arc.sweep) / step)));
+        for (var k = 0; k < n; k += 1)
+        {
+            const t = (arc.start + arc.sweep * k / n) * radian;
+            polygon = append(polygon, [arc.cx + arc.r * cos(t), arc.cy + arc.r * sin(t)]);
+        }
+    }
+    return polygon;
+}
+
+// An arc edge as { cx, cy, r, start, sweep } (micrometres, radians; sweep positive counterclockwise), from its sampled points,
+// or undefined when they lie on a line.
+function nestArcOf(e is map)
+{
+    const a = e.points[0];
+    const b = e.points[e.closed ? 1 : 2];
+    const c = e.points[e.closed ? 2 : 4];
+    const bx = b[0] - a[0];
+    const by = b[1] - a[1];
+    const cx = c[0] - a[0];
+    const cy = c[1] - a[1];
+    const d = 2 * (bx * cy - by * cx);
+    if (abs(d) < 1e-9 * (bx * bx + by * by + cx * cx + cy * cy))
+        return undefined;
+    const ux = (cy * (bx * bx + by * by) - by * (cx * cx + cy * cy)) / d;
+    const uy = (bx * (cx * cx + cy * cy) - cx * (bx * bx + by * by)) / d;
+    const centre = [a[0] + ux, a[1] + uy];
+    const angle = function(p) { return atan2(p[1] - centre[1], p[0] - centre[0]) / radian; };
+    const turn = function(x) { return x - floor(x / (2 * PI)) * 2 * PI; };
+    const start = angle(a);
+    var sweep = 0;
+    if (e.closed)
+        sweep = d > 0 ? 2 * PI : -2 * PI;
+    else
+    {
+        const ccw = turn(angle(e.points[4]) - start);
+        sweep = turn(angle(e.points[2]) - start) < ccw ? ccw : ccw - 2 * PI;
+    }
+    return { "cx" : centre[0], "cy" : centre[1], "r" : sqrt(ux * ux + uy * uy), "start" : start, "sweep" : sweep };
 }
 
 // True when two holes, one in the bottom and one in the top, are the same hole through the part.
