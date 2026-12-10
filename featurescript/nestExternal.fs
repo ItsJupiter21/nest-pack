@@ -179,7 +179,12 @@ function nestLevelFaces(context is Context, body is Query, flat is map, bottom i
 // something between them sticks out further (a side rounded across the thickness, a lip), and their outline is too small.
 function nestLevelReaches(context is Context, body is Query, flat is map, bottom is boolean) returns boolean
 {
-    const faces = nestLevelFaces(context, body, flat, bottom);
+    return nestFacesReach(context, nestLevelFaces(context, body, flat, bottom), flat);
+}
+
+// True when the faces reach the part's box on all four sides, within NEST_NEAR.
+function nestFacesReach(context is Context, faces is array, flat is map) returns boolean
+{
     if (size(faces) == 0)
         return false;
     const back = inverse(flat.transform);
@@ -192,7 +197,12 @@ function nestLevelReaches(context is Context, body is Query, flat is map, bottom
 
 function nestLevelLoops(context is Context, body is Query, flat is map, bottom is boolean)
 {
-    const faces = nestLevelFaces(context, body, flat, bottom);
+    return nestFacesLoops(context, nestLevelFaces(context, body, flat, bottom), flat);
+}
+
+// The loops of edges around faces lying flat, largest first (as nestLoopOf), or undefined when one doesn't close.
+function nestFacesLoops(context is Context, faces is array, flat is map)
+{
     if (size(faces) == 0)
         return undefined;
     const edges = qAdjacent(qUnion(faces), AdjacencyType.EDGE, EntityType.EDGE);
@@ -364,7 +374,8 @@ function nestEntries(loop is map, counterclockwise is boolean) returns array
 // A part's outline seen from above, exactly: { outer, holes, exact }, as entries (nestEntries), the outer loop
 // counterclockwise and every hole through the part clockwise. The larger of the bottom's and the top's outlines is the
 // outline, when it holds the other; otherwise, or for a part without such faces, it is the part's rectangle.
-export function nestShape(context is Context, body is Query, flat is map) returns map
+// cutId: an id to cut a copy of the part with (in a feature's body: Sheet layout), or undefined (in editing logic: Export).
+export function nestShape(context is Context, body is Query, flat is map, cutId) returns map
 {
     const rectangle = { "outer" : [[0, 0, 0], [flat.w, 0, 0], [flat.w, flat.h, 0], [0, flat.h, 0]], "holes" : [], "exact" : false };
     const levels = [nestLevelLoops(context, body, flat, true), nestLevelLoops(context, body, flat, false)];
@@ -380,10 +391,14 @@ export function nestShape(context is Context, body is Query, flat is map) return
         if (small.x0 < big.x0 - NEST_NEAR || small.y0 < big.y0 - NEST_NEAR || small.x1 > big.x1 + NEST_NEAR || small.y1 > big.y1 + NEST_NEAR)
             return rectangle;
     }
-    // A side that sticks out between the bottom and the top (rounded across the thickness: a 1/16" bulge on Jupiter's plate,
-    // 2026-12-10) is not in either outline: the part goes out as its rectangle, as Nest's own packing counts it.
+    // A side that sticks out between the bottom and the top (a side whose top and bottom edges are rounded over: Jupiter's
+    // 53-01-08, 2026-12-10, 1/16" fillets) is in neither outline: the outline is the part's cut at half its thickness, or
+    // its rectangle when that cut doesn't reach every side of the part either (a lip nearer one face) or can't be made.
     if (!nestLevelReaches(context, body, flat, at == 0))
-        return rectangle;
+    {
+        const cut = cutId is Id ? nestCutShape(context, cutId, body, flat) : undefined;
+        return cut == undefined ? rectangle : cut;
+    }
     const loops = levels[at];
     const other = valid[1 - at] ? levels[1 - at] : [];
     var holes = [];
@@ -402,6 +417,44 @@ export function nestShape(context is Context, body is Query, flat is map) return
             holes = append(holes, nestEntries(hole, false));
     }
     return { "outer" : nestEntries(loops[0], true), "holes" : holes, "exact" : true };
+}
+
+// The part's outline where a copy of it is cut at half its thickness, with every hole there that goes all the way through:
+// { outer, holes, exact }, or undefined when the cut doesn't reach every side of the part's box. The copy goes again.
+function nestCutShape(context is Context, id is Id, body is Query, flat is map)
+{
+    const back = inverse(flat.transform);
+    const up = back.linear * vector(0, 0, 1);
+    const made = qUnion([qCreatedBy(id + "copy", EntityType.BODY), qCreatedBy(id + "split", EntityType.BODY), qCreatedBy(id + "plane", EntityType.BODY)]);
+    var shape = undefined;
+    try silent
+    {
+        opPattern(context, id + "copy", { "entities" : body, "transforms" : [identityTransform()], "instanceNames" : ["cut"] });
+        opPlane(context, id + "plane", { "plane" : plane(back * (vector(0, 0, flat.t / 2) / 1e6 * meter), up) });
+        opSplitPart(context, id + "split", { "targets" : qCreatedBy(id + "copy", EntityType.BODY), "tool" : qCreatedBy(id + "plane", EntityType.FACE) });
+        var faces = [];
+        const pieces = qUnion([qCreatedBy(id + "copy", EntityType.BODY), qCreatedBy(id + "split", EntityType.BODY)]);
+        for (var face in evaluateQuery(context, qGeometry(qOwnedByBody(pieces, EntityType.FACE), GeometryType.PLANE)))
+        {
+            const p = evPlane(context, { "face" : face });
+            if ((flat.transform.linear * p.normal)[2] > 1 - 1e-9 && abs((flat.transform * p.origin)[2] / meter * 1e6 - flat.t / 2) < NEST_SAME_THICKNESS)
+                faces = append(faces, face);
+        }
+        const loops = nestFacesLoops(context, faces, flat);
+        if (nestLevelValid(loops) && nestFacesReach(context, faces, flat))
+        {
+            var holes = [];
+            for (var i = 1; i < size(loops); i += 1)
+                if (nestHoleThrough(context, body, flat, loops[i]))
+                    holes = append(holes, nestEntries(loops[i], false));
+            shape = { "outer" : nestEntries(loops[0], true), "holes" : holes, "exact" : true };
+        }
+    }
+    try silent
+    {
+        opDeleteBodies(context, id + "gone", { "entities" : made });
+    }
+    return shape;
 }
 
 // True when a vertical line just inside a hole's loop misses the part: the hole goes all the way through.
@@ -577,7 +630,7 @@ function nestReadCheck(check)
  * parts: { item, body, flat, lock } each, as from nestParts; ids: what each is called; measures: nestMeasures of the parts.
  * Settings go out as set: the tool keeps the distance and the margin itself.
  */
-export function nestExportText(context is Context, definition is map, parts is array, ids is array, measures is array) returns map
+export function nestExportText(context is Context, definition is map, parts is array, ids is array, measures is array, cutId) returns map
 {
     var text = "";
     var checks = [];
@@ -585,7 +638,7 @@ export function nestExportText(context is Context, definition is map, parts is a
     for (var i = 0; i < size(parts); i += 1)
     {
         const part = parts[i];
-        const shape = nestShape(context, part.body, part.flat);
+        const shape = nestShape(context, part.body, part.flat, cutId is Id ? cutId + ("cut" ~ i) : undefined);
         const angles = nestAllowedAngles(part.lock);
         areas = append(areas, measures[i].area);
         checks = append(checks, measures[i].check);
@@ -666,7 +719,7 @@ export function nestExport(context is Context, definition is map) returns map
             parts = append(parts, { "item" : item, "body" : evaluateQuery(context, item.part)[0], "flat" : flat, "lock" : nestLock(item, definition.grain) });
     }
     const ids = nestIds(context, parts);
-    const exported = nestExportText(context, definition, parts, ids, nestMeasures(context, parts));
+    const exported = nestExportText(context, definition, parts, ids, nestMeasures(context, parts), undefined);
     var sizes = [];
     for (var i = 0; i < size(parts); i += 1)
         sizes = append(sizes, { "exportedId" : ids[i], "exportedPart" : parts[i].body, "exportedW" : parts[i].flat.w, "exportedH" : parts[i].flat.h,

@@ -76,7 +76,7 @@ export const sheetLayout = defineFeature(function(context is Context, id is Id, 
         // A layout that still fits every part as it is needs no export: reading the outlines is most of a rebuild. Emptying
         // the Layout brings the export back for laying out again (README.md, "When there is no export").
         const fits = placed != undefined && placed.fits;
-        const exported = fits ? undefined : nestExportText(context, definition, parts, ids, measures);
+        const exported = fits ? undefined : nestExportText(context, definition, parts, ids, measures, id + "outline");
         if (definition.layout == "")
             reportFeatureInfo(context, id, size(parts) ~ (size(parts) == 1 ? " part is" : " parts are") ~ " ready for a layout tool.");
         if (placed != undefined)

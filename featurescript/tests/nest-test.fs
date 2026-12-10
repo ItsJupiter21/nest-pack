@@ -1547,3 +1547,39 @@ export function stepped()
     check(size(parts) == 1 && holes == 3, "stepped: the three holes through go out, the pocket from the bottom doesn't (" ~ holes ~ ")");
     return c;
 }
+
+// ---- a side rounded over at its top and bottom edges. Run with --entry rounded. ----
+
+// A 100 x 50 x 6 plate whose x = 100 side has 1.5 mm fillets along its top and bottom edges, with a hole through it: the flat
+// faces stop 1.5 mm short of that side. Sheet layout's outline is the cut at half its thickness (100 wide, the hole kept);
+// Nest External's Export (editing logic, no cut) sends the rectangle. The copy it cuts is gone again.
+export function rounded()
+{
+    const c = newContext();
+    fCuboid(c, newId() + "p", { "corner1" : vector(0, 0, 0) * MM, "corner2" : vector(100, 50, 6) * MM });
+    const plate = qCreatedBy(newId() + "p", EntityType.BODY);
+    const side = qClosestTo(qGeometry(qOwnedByBody(plate, EntityType.FACE), GeometryType.PLANE), vector(101, 25, 3) * MM);
+    opFillet(c, newId() + "f", { "entities" : qAdjacent(side, AdjacencyType.EDGE, EntityType.EDGE)->qSubtraction(
+                    qUnion([qClosestTo(qOwnedByBody(plate, EntityType.EDGE), vector(100, 0, 3) * MM), qClosestTo(qOwnedByBody(plate, EntityType.EDGE), vector(100, 50, 3) * MM)])),
+                "radius" : 1.5 * MM });
+    drill(c, newId() + "h", plate, 3, [[30, 25]]);
+    const body = qUnion(evaluateQuery(c, plate));
+    setProperty(c, { "entities" : body, "propertyType" : PropertyType.NAME, "value" : "Rounded" });
+    const before = size(evaluateQuery(c, qEverything(EntityType.BODY)));
+    check(runSheet(c, newId() + "s", sheetBase([item(body, 1)])) == "", "rounded: Sheet layout runs without a warning");
+    check(size(evaluateQuery(c, qEverything(EntityType.BODY))) == before, "rounded: the cut copy is gone again");
+    const part = parseJson(getVariable(c, SHEET_LAYOUT_VARIABLE)).parts[0];
+    var x0 = 1e9;
+    var x1 = -1e9;
+    for (var i = 0; i < size(part.outline); i += 3)
+    {
+        x0 = min(x0, part.outline[i]);
+        x1 = max(x1, part.outline[i]);
+    }
+    const holes = part.holes == undefined ? 0 : size(part.holes);
+    println("rounded: " ~ part.w ~ " x " ~ part.h ~ ", outline x " ~ x0 ~ " to " ~ x1 ~ ", holes " ~ holes);
+    check(abs(x0) < 0.01 && abs(x1 - 100) < 0.01 && holes == 1, "rounded: Sheet layout's outline reaches the rounded side and keeps the hole");
+    const e = parseJson(exportOf(c, extBase([item(body, 1)])).forTool).parts[0];
+    check(e.holes == undefined && size(e.outline) == 12, "rounded: Export (no cut there) sends the rectangle");
+    return c;
+}
