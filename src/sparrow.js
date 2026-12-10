@@ -40,7 +40,7 @@ export function ready() {
  * among the others.
  */
 export function passOptions(pass) {
-  const round = pass >> 3;
+  const round = Math.min(2, pass >> 3);       // pushes get harder with the passes, up to a point
   switch (pass % 4) {
     case 0: return pass === 0 ? { effort: 0, iters: 20, compress: 0 } : { effort: 1 + round, iters: 50, compress: 6 };
     case 1: return { effort: 1, iters: 20, compress: 6 };
