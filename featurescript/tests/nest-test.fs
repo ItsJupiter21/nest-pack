@@ -921,7 +921,8 @@ export function external()
     const plate = byId[nameOf(context, s[1])];
     check(plate.copies == 2 && plate.w == 200 && plate.h == 100 && size(plate.outline) == 12 && arcRadii(plate.outline) == [], "export: the plate's outline");
     check(plate.holes != undefined && size(plate.holes) == 1 && size(plate.holes[0]) == 12, "export: the hole through it, not the pocket");
-    check(plate.up == "fixed" && plate.t == 12 && plate.check == "200000,100000,1360000", "export: a pocket gives the plate a top side; its check");
+    check(plate.up == "fixed" && plate.t == 12 && match(plate.check, "200000,100000,1360000,8,(-?[0-9]+,){5}-?[0-9]+").hasMatch,
+        "export: a pocket gives the plate a top side; its check: box, footprint, then the footprint's 8 edges (" ~ plate.check ~ ")");
     const side = byId[nameOf(context, s[0])];
     check(side.angles == undefined && size(side.holes) == 5 && side.up == "any", "export: side plate, every hole through it, either side up");
     check(arcRadii(side.outline) == [24.29, 32, 50] && size(side.outline) / 3 <= 10, "export: side plate corners are arcs, one per corner");
@@ -1187,8 +1188,40 @@ export function sheet()
         const warning = runSheet(c, newId() + "s", s.d);
         check(warning == "", "sheet layout: applied, parts closer than the distance too (" ~ warning ~ ")");
         check(abs(boxOf(c, s.t[2]).minCorner[0] / MM - 20) < 1e-3 && abs(boxOf(c, s.t[1]).minCorner[0] / MM - 700) < 1e-3, "sheet layout: parts where the layout says");
-        check(sheetExport(c).count == 3, "sheet layout: the export is still there, on the originals only");
+        const found = sheetExport(c);
+        check(found.count == 3 && found.parsed == undefined && getVariable(c, SHEET_LAYOUT_VARIABLE) == "",
+            "sheet layout: every part as it was laid out: no export, the ids still on the originals");
         shown = c;
+    }
+    // Anything else brings the export back.
+    const complete = function(c1, c2) { return "[" ~ at("3", 0, 20, 20, checks["3"]) ~ "," ~ at("3", 1, 61, 20, checks["3"]) ~ "," ~ at("3", 2, 102, 20, c2) ~ "," ~
+            at("1", 0, 20, 100, c1) ~ "," ~ at("2", 0, 700, 100, checks["2"]) ~ "]"; };
+    const exportsAgain = function(what, layout, warning)
+        {
+            const c = newContext();
+            var s = scene(c);
+            s.d.layout = layout;
+            const got = runSheet(c, newId() + "s", s.d);
+            check(match(got, warning).hasMatch && sheetExport(c).parsed != undefined && getVariable(c, SHEET_LAYOUT_VARIABLE) != "",
+                "sheet layout: " ~ what ~ ": exported again (" ~ got ~ ")");
+        };
+    exportsAgain("a copy left out", "{\"placements\":[" ~ at("3", 0, 20, 20, checks["3"]) ~ "," ~ at("1", 0, 20, 100, checks["1"]) ~ "," ~
+            at("2", 0, 700, 100, checks["2"]) ~ "]}", ".*not in the layout.*");
+    exportsAgain("another distance", "{\"settings\":{\"sheet\":{\"width\":1000,\"height\":600,\"margin\":10},\"distance\":5},\"placements\":" ~
+            complete(checks["1"], checks["3"]) ~ "}", ".*another sheet or distance.*");
+    // A check from before the edges (box and footprint only): placed as before, but it can't vouch for the holes.
+    const short = match(checks["3"], "(-?[0-9]+,-?[0-9]+,-?[0-9]+),.*").captures[1];
+    exportsAgain("a check without the edges", "{\"placements\":" ~ complete(checks["1"], short) ~ "}", "");
+    {
+        // A hole moved in the side plate: the area is the same, the edges are not.
+        const c = newContext();
+        var s = scene(c);
+        const moved = sidePlate(c, newId() + "moved", [[275.7, 141.7875], [390.7, 141.7875], [503.283, 76.7875], [594.216, 24.2875]], 32);
+        s.d = sheetBase([item(moved, 1), item(s.t[1], 1), item(s.t[2], 3)]);
+        s.d.layout = "{\"placements\":" ~ complete(checks["1"], checks["3"]) ~ "}";
+        const got = runSheet(c, newId() + "s", s.d);
+        check(match(got, ".*[Cc]hanged since the layout was made: part 1\\..*").hasMatch && sheetExport(c).parsed != undefined,
+            "sheet layout: a hole moved, same area: changed, exported again (" ~ got ~ ")");
     }
     {
         // The side plate turned and moved in its own place after the export: rounding is not a change.
@@ -1199,6 +1232,15 @@ export function sheet()
         s.d.layout = "{\"placements\":[" ~ at("1", 0, 20, 100, checks["1"]) ~ "]}";
         const warning = runSheet(c, newId() + "s", s.d);
         check(!match(warning, ".*[Cc]hanged.*").hasMatch, "sheet layout: a part turned and moved upstream still matches its check (" ~ warning ~ ")");
+    }
+    {
+        // Half a turn upstream, every part laid out: still no export.
+        const c = newContext();
+        var s = scene(c);
+        opTransform(c, newId() + "half", { "bodies" : s.t[0], "transform" : rotationAround(line(vector(0, 0, 0) * MM, vector(0, 0, 1)), 180 * degree) });
+        s.d.layout = "{\"placements\":" ~ complete(checks["1"], checks["3"]) ~ "}";
+        const warning = runSheet(c, newId() + "s", s.d);
+        check(warning == "" && sheetExport(c).parsed == undefined, "sheet layout: a part half a turn round upstream still fits: no export (" ~ warning ~ ")");
     }
     {
         const c = newContext();
