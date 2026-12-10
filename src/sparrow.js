@@ -35,20 +35,23 @@ export function ready() {
 /**
  * Effort per pass. The first is the quick one; then quick ones with other seeds (another last sheet) alternate with
  * ones that push more parts onto each sheet (fewer sheets), harder as the passes go on. Every pass presses the last
- * sheet towards x = 0 (compress: failed steps allowed), for a clean strip at the right.
+ * sheet towards x = 0 (compress: failed steps allowed), for a clean strip at the right. Every fourth pass also turns
+ * parts without a grain in 45° steps (step): on robot plates that is sometimes better, often not, so it is one try
+ * among the others.
  */
 export function passOptions(pass) {
   const round = pass >> 3;
   switch (pass % 4) {
     case 0: return pass === 0 ? { effort: 0, iters: 20, compress: 3 } : { effort: 1 + round, iters: 50, compress: 6 };
     case 1: return { effort: 1, iters: 20, compress: 6 };
-    case 2: return { effort: 0, iters: 50, compress: 8 };
+    case 2: return { effort: 0, iters: 50, compress: 8, step: 45 };
     default: return { effort: 2 + round, iters: 20, compress: 6 };
   }
 }
 
 /** The engine's request for an export: parts by index, outlines that hold them. */
 export function request(data, { seed = 1, pass = 0, seconds = 300 } = {}) {
+  const { step, ...options } = passOptions(pass);
   return {
     sheet: data.settings.sheet,
     distance: data.settings.distance,
@@ -56,15 +59,21 @@ export function request(data, { seed = 1, pass = 0, seconds = 300 } = {}) {
     seed,
     workers: 1,
     poles: POLES,
-    ...passOptions(pass),
+    ...options,
     parts: data.parts.map((p) => ({
       outline: holding(partLoops(p, "coarse").outline, HOLD).map((q) => [q.x, q.y]),
       w: p.w,
       copies: p.copies,
-      angles: allowedAngles(p),
+      angles: anglesFor(p, step),
       flip: p.up === "any",
     })),
   };
+}
+
+/** The angles a part is tried at: its grain's, else quarter turns, or every `step` degrees when given. */
+function anglesFor(part, step) {
+  if (part.angles || !step) return allowedAngles(part);
+  return Array.from({ length: Math.round(360 / step) }, (_, i) => i * step);
 }
 
 /** Runs one request here: { sheets, placements: [{ part, sheet, x, y, angle, flip }], unplaced, rounds }. */
@@ -112,12 +121,19 @@ export async function pack(data, options = {}) {
   const total = data.parts.reduce((n, p) => n + p.copies, 0);
   if (!total) return { best: null, tries: 0, tooBig: [], none: true };
   const req = request(data);
+  const turns = new Map();     // step -> the parts' angles at that step
+  const partsAt = (step) => {
+    if (!step) return req.parts;
+    if (!turns.has(step)) turns.set(step, req.parts.map((p, i) => ({ ...p, angles: anglesFor(data.parts[i], step) })));
+    return turns.get(step);
+  };
   let best = null, tries = 0, rejected = 0, last = Date.now(), tooBig = [];
   const queue = [];
   let next = 0;
   const send = () => {
     const pass = next++;
-    queue.push(run("solve", { ...req, ...passOptions(pass), seed: (base + pass * 0x9e3779b9) >>> 0 }));
+    const { step, ...options } = passOptions(pass);
+    queue.push(run("solve", { ...req, ...options, parts: partsAt(step), seed: (base + pass * 0x9e3779b9) >>> 0 }));
   };
   for (;;) {
     while (queue.length < inFlight && next < maxTries) send();

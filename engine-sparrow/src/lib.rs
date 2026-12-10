@@ -210,8 +210,9 @@ fn push_config(workers: usize, iters: usize) -> SeparatorConfig {
 }
 
 thread_local! {
-    /// The last parts read in, by what they were read from: later passes on the same export skip reading them again.
-    static PARTS: std::cell::RefCell<Option<(u64, SPInstance)>> = const { std::cell::RefCell::new(None) };
+    /// The last parts read in (a few: passes may turn parts in other steps), by what they were read from: later passes
+    /// on the same export skip reading them again.
+    static PARTS: std::cell::RefCell<Vec<(u64, SPInstance)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 fn cached_instance(req: &Request, copies: &[u64], height: f64) -> Result<SPInstance> {
@@ -220,11 +221,17 @@ fn cached_instance(req: &Request, copies: &[u64], height: f64) -> Result<SPInsta
     serde_json::to_string(&(&req.parts.iter().map(|p| (&p.outline, &p.angles, p.flip, p.copies)).collect::<Vec<_>>(), req.distance, height, req.poles))?
         .hash(&mut h);
     let key = h.finish();
-    if let Some(hit) = PARTS.with(|c| c.borrow().as_ref().filter(|(k, _)| *k == key).map(|(_, i)| i.clone())) {
+    if let Some(hit) = PARTS.with(|c| c.borrow().iter().find(|(k, _)| *k == key).map(|(_, i)| i.clone())) {
         return Ok(hit);
     }
     let fresh = instance(req, copies, height)?;
-    PARTS.with(|c| *c.borrow_mut() = Some((key, fresh.clone())));
+    PARTS.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.len() >= 3 {
+            c.remove(0);
+        }
+        c.push((key, fresh.clone()));
+    });
     Ok(fresh)
 }
 
