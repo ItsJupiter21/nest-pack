@@ -1,6 +1,6 @@
 // The nest-pack page: paste the export from Nest's External tab (or open its Link), nest it with nest-pack (../src/,
 // the same files as the package), show the best layout so far.
-import { parseExport, startNesting, checkLayout, lastSheetUse, svg, partLoops, place, box, gap } from "../src/index.js";
+import { parseExport, startNesting, canWatch, checkLayout, lastSheetUse, svg, partLoops, place, box, gap } from "../src/index.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -219,10 +219,13 @@ function start() {
   $("nestcopy").disabled = true;
   $("nestmissing").hidden = true;
   $("nestcard").hidden = false;
-  const watching = $("nestwatch").checked;
-  $("nestlive").hidden = !watching;
+  const wanted = $("nestwatch").checked;
+  const watching = wanted && canWatch();
+  $("nestlive").hidden = !wanted;
+  $("nestliveview").hidden = !watching;
   $("nestliveview").innerHTML = "";
-  $("nestlivestate").textContent = watching ? "Starting..." : "";
+  $("nestlivestate").textContent = watching ? "Starting..." : wanted
+    ? "Watching needs WebAssembly, which is off in this browser: it packs without it (SVGnest's method, slower), unwatched." : "";
   liveOn = watching;
   liveQueue = [];
   latest = null;

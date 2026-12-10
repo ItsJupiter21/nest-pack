@@ -94,7 +94,9 @@ const run = startNesting(data, { onBest: ({ layout, sheets }) => show(layout), q
   `place` (copies put where they fit), `push` (a copy pushed in while sparrow's separator moves the others aside),
   `gave up` (the push failed: that copy waits for a later sheet) or `press` (the last sheet pressed towards x = 0);
   `part` is the id being pushed in. Parts overlap in a frame while they are moved apart, so frames are for showing
-  only: they are not checked, and never a layout for Onshape. The page's "Watch it work" uses it.
+  only: they are not checked, and never a layout for Onshape. The page's "Watch it work" uses it. Only the sparrow
+  engine sends frames: where WebAssembly can't run, `canWatch()` is false and `onFrame` is left out (it packs as
+  without it, on every worker).
 - `pack(data, { onBest, onProgress, quietMs, maxTries, shouldStop, nfp, levels, tolerance })`: the same without workers
   (Node, tests). `levels` replaces `LEVELS`; `tolerance` packs at that one level only.
 - `earlierSheets` (default `EARLIER_SHEETS`, 0.1): how much the earlier sheets' widths count against the last sheet's in the

@@ -10,12 +10,24 @@ export { svg } from "./draw.js";
 export const API_VERSION = 1;
 
 /**
+ * Whether watching it work (startNesting's onFrame) can run here: only the sparrow engine sends frames, and it needs
+ * WebAssembly (off in some browsers' settings, or refused by a content security policy without wasm-unsafe-eval).
+ */
+export function canWatch() {
+  try {
+    return typeof WebAssembly === "object" && !!new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Packs a parsed export in web workers. Options:
  *   onBest({ layout, sheets, tries, tooBig }) for every better layout (each has passed checkLayout);
  *   onProgress({ tries, rejected }); quietMs: stop after this long without a better layout; seed: see README;
  *   onFrame({ pass, sheet, stage, part, layout }): watch it work (one worker, slower): every step of the pass being
  *     worked out, faster than the eye (play them back), parts overlapping while they are moved apart (not checked:
- *     never for Onshape);
+ *     never for Onshape); left out where canWatch() is false (then it packs as without it);
  *   workers: how many workers in all (default: the cores; hosts that share the page should use fewer), helpers: the
  *     older way to say it (workers - 1);
  *   createWorker: () => Worker, for hosts whose bundler builds workers itself: a Worker of nest-pack's one worker file
@@ -26,6 +38,7 @@ export const API_VERSION = 1;
 export function startNesting(data, { onBest, onProgress, onFrame, quietMs, seed, workers, helpers, createWorker } = {}) {
   const cores = (typeof navigator !== "undefined" && navigator.hardwareConcurrency) || 4;
   // (watching it work runs one pass at a time, in one worker, so its frames come in order)
+  if (onFrame && !canWatch()) onFrame = undefined;
   const total = onFrame ? 1 : workers ?? (helpers !== undefined ? helpers + 1 : Math.max(2, cores));
   const count = Math.max(0, Math.floor(total) - 1);
   const make = createWorker || (() => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }));

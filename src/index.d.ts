@@ -120,7 +120,10 @@ export interface Frame { pass: number; sheet: number; stage: "place" | "push" | 
 export interface NestOptions {
     onBest?: (best: Best) => void;
     onProgress?: (progress: Progress) => void;
-    /** Watch it work: frames of the pass being worked out. Runs one worker, so it finds layouts more slowly. */
+    /**
+     * Watch it work: frames of the pass being worked out. Runs one worker, so it finds layouts more slowly. Left out
+     * where canWatch() is false.
+     */
     onFrame?: (frame: Frame) => void;
     quietMs?: number;
     /** Same seed + data + nest-pack version: the same run. */
@@ -132,4 +135,6 @@ export interface NestOptions {
     /** A Worker of nest-pack's one worker file ("nest-pack/worker"), for hosts whose bundler builds workers itself. */
     createWorker?: () => Worker;
 }
+/** Whether startNesting's onFrame can run here (it needs WebAssembly). */
+export function canWatch(): boolean;
 export function startNesting(data: ExportData, options?: NestOptions): { done: Promise<NestResult>; stop(): void };
