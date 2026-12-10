@@ -368,10 +368,69 @@ function nestEntriesText(entries is array) returns string
     return "[" ~ text ~ "]";
 }
 
-// What a part was when exported: its size and footprint, compared again when the layout comes back.
-function nestCheck(flat is map, area is number) returns string
+/**
+ * What a part is now, as its layout check holds it (README.md, "The check"): { area, numbers, check }. The numbers: its box
+ * (micrometres), its footprint (hundredths of mm2), and the footprint's edges: how many, how long (micrometres), how far
+ * their middle sits from the box's middle (micrometres, either way) and how they spread about it (thousandths of mm3: xx,
+ * yy, xy). Moving a hole moves the edges' middle and spread, where the area stays. Two calls a part, where reading the
+ * outline takes one an edge: Sheet layout measures this on every rebuild, the outline only when it exports.
+ */
+export function nestMeasure(context is Context, body is Query, flat is map) returns map
 {
-    return nestWhole(flat.w) ~ "," ~ nestWhole(flat.h) ~ "," ~ nestWhole(area);
+    const um = 1e-6 * meter;
+    const faces = nestFootprintFaces(context, body, flat);
+    var area = 0 * meter ^ 2;
+    for (var face in faces)
+        area += evArea(context, { "entities" : face });
+    var numbers = [flat.w, flat.h, round(area / millimeter ^ 2 * 100)];
+    const edges = size(faces) == 0 ? [] : evaluateQuery(context, qAdjacent(qUnion(faces), AdjacencyType.EDGE, EntityType.EDGE));
+    if (size(edges) > 0)
+    {
+        // About the box's middle, in the part's flat frame: turning the part half a turn in its box changes none of these.
+        const back = inverse(flat.transform);
+        const middle = coordSystem(back * (vector(flat.w / 2, flat.h / 2, 0) * um), back.linear * vector(1, 0, 0), back.linear * vector(0, 0, 1));
+        const m = evApproximateMassProperties(context, { "entities" : qUnion(edges), "density" : 1 * kilogram / meter, "referenceFrame" : middle });
+        const spread = m.inertia.value;
+        numbers = concatenateArrays([numbers, [size(edges), m.length / um, abs(m.centroid[0] / um), abs(m.centroid[1] / um),
+                        spread[0][0] * 1e12, spread[1][1] * 1e12, spread[0][1] * 1e12]]);
+    }
+    numbers = mapArray(numbers, function(n) { return round(n); });
+    var check = "";
+    for (var n in numbers)
+        check = check ~ (check == "" ? "" : ",") ~ nestWhole(n);
+    return { "area" : numbers[2], "numbers" : numbers, "check" : check };
+}
+
+// nestMeasure for each part.
+export function nestMeasures(context is Context, parts is array) returns array
+{
+    return mapArray(parts, function(part) { return nestMeasure(context, part.body, part.flat); });
+}
+
+/**
+ * Whether a part is still what its check says: { same, full }. before: nestReadCheck's numbers; now: nestMeasure's.
+ * same: nothing compared differs beyond rounding (moving or turning the part upstream is no change). full: the footprint's
+ * edges were compared too; a check made before them has only the box and the footprint.
+ */
+function nestCheckSame(before is array, now is array) returns map
+{
+    if (!nestSameSize(before[0], before[1], before[2], { "w" : now[0], "h" : now[1] }, now[2]))
+        return { "same" : false, "full" : false };
+    if (size(before) < 10 || size(now) < 10)
+        return { "same" : true, "full" : false };
+    // A square part may lie a quarter turn round in its box: x and y swap, xy changes sign.
+    const square = abs(now[0] - now[1]) <= NEST_TOLERANCE;
+    const pair = function(a, b) { return square ? [min(abs(a), abs(b)), max(abs(a), abs(b))] : [a, b]; };
+    const near = function(a, b, tolerance) { return abs(a - b) <= tolerance; };
+    const middle = 5 + 1e-6 * max(now[0], now[1]);
+    const spread = max(1, 1e-5 * max(abs(now[7]), abs(now[8])));
+    const was = [pair(before[5], before[6]), pair(before[7], before[8])];
+    const now2 = [pair(now[5], now[6]), pair(now[7], now[8])];
+    const same = before[3] == now[3] && near(before[4], now[4], max(5, 1e-6 * now[4])) &&
+        near(was[0][0], now2[0][0], middle) && near(was[0][1], now2[0][1], middle) &&
+        near(was[1][0], now2[1][0], spread) && near(was[1][1], now2[1][1], spread) &&
+        near(square ? abs(before[9]) : before[9], square ? abs(now[9]) : now[9], spread);
+    return { "same" : same, "full" : true };
 }
 
 // True when a part's box (micrometres) and footprint (hundredths of mm2) are what they were, within rounding: moving or
@@ -382,23 +441,21 @@ function nestSameSize(w, h, area, flat is map, now is number) returns boolean
         (area == undefined || area == 0 || abs(area - now) <= max(2, area * 1e-6));
 }
 
-// A check from a layout ("w,h,area"), as numbers, or undefined.
+// A check from a layout, as numbers: 10 (nestMeasure), or 3 (box and footprint, from before the edges); else undefined.
 function nestReadCheck(check)
 {
-    if (!(check is string))
+    if (!(check is string) || !match(check, "-?[0-9]+(,-?[0-9]+)*").hasMatch)
         return undefined;
-    const found = match(check, "(-?[0-9]+),(-?[0-9]+),(-?[0-9]+)");
-    if (!found.hasMatch)
-        return undefined;
-    return mapArray([1, 2, 3], function(k) { return stringToNumber(found.captures[k]); });
+    const numbers = mapArray(splitByRegexp(check, ","), function(n) { return stringToNumber(n); });
+    return size(numbers) == 10 || size(numbers) == 3 ? numbers : undefined;
 }
 
 /**
  * The parts and the settings as JSON for a layout tool, format "nest-layout 3" (README.md): { text, checks, areas }.
- * parts: { item, body, flat, lock } each, as from nestParts; ids: what each is called. Settings go out as set: the tool
- * keeps the distance and the margin itself.
+ * parts: { item, body, flat, lock } each, as from nestParts; ids: what each is called; measures: nestMeasures of the parts.
+ * Settings go out as set: the tool keeps the distance and the margin itself.
  */
-export function nestExportText(context is Context, definition is map, parts is array, ids is array) returns map
+export function nestExportText(context is Context, definition is map, parts is array, ids is array, measures is array) returns map
 {
     var text = "";
     var checks = [];
@@ -408,9 +465,8 @@ export function nestExportText(context is Context, definition is map, parts is a
         const part = parts[i];
         const shape = nestShape(context, part.body, part.flat);
         const angles = nestAllowedAngles(part.lock);
-        const area = nestFootprint(context, part.body, part.flat);
-        areas = append(areas, area);
-        checks = append(checks, nestCheck(part.flat, area));
+        areas = append(areas, measures[i].area);
+        checks = append(checks, measures[i].check);
         var holes = "";
         for (var hole in shape.holes)
             holes = holes ~ (holes == "" ? "" : ",") ~ nestEntriesText(hole);
@@ -458,14 +514,23 @@ function nestAllowedAngles(lock is number)
 function nestFootprint(context is Context, body is Query, flat is map) returns number
 {
     var area = 0 * meter ^ 2;
+    for (var face in nestFootprintFaces(context, body, flat))
+        area += evArea(context, { "entities" : face });
+    return round(area / millimeter ^ 2 * 100);
+}
+
+// The faces a part stands on: lying flat on the bottom.
+function nestFootprintFaces(context is Context, body is Query, flat is map) returns array
+{
+    var faces = [];
     for (var face in evaluateQuery(context, qGeometry(qOwnedByBody(body, EntityType.FACE), GeometryType.PLANE)))
     {
         const p = evPlane(context, { "face" : face });
         const normal = flat.transform.linear * p.normal;
         if (normal[2] < -1 + 1e-9 && abs((flat.transform * p.origin)[2] / meter) < 1e-5)
-            area += evArea(context, { "entities" : face });
+            faces = append(faces, face);
     }
-    return round(area / millimeter ^ 2 * 100);
+    return faces;
 }
 
 // The parts as JSON for a layout tool, and their sizes as exported: { text, sizes }.
@@ -479,7 +544,7 @@ export function nestExport(context is Context, definition is map) returns map
             parts = append(parts, { "item" : item, "body" : evaluateQuery(context, item.part)[0], "flat" : flat, "lock" : nestLock(item, definition.grain) });
     }
     const ids = nestIds(context, parts);
-    const exported = nestExportText(context, definition, parts, ids);
+    const exported = nestExportText(context, definition, parts, ids, nestMeasures(context, parts));
     var sizes = [];
     for (var i = 0; i < size(parts); i += 1)
         sizes = append(sizes, { "exportedId" : ids[i], "exportedPart" : parts[i].body, "exportedW" : parts[i].flat.w, "exportedH" : parts[i].flat.h,
@@ -537,11 +602,13 @@ function nestOtherSettings(definition is map, settings) returns boolean
 }
 
 /**
- * A parsed layout (nestParseLayout) as placements for nestPlace: { placements, changed, otherSettings }. ids: what each
- * part is called. areas: each part's footprint now, or undefined to skip the checks; a placement whose "check" is
- * missing or differs (nestSameSize) is left out and its id listed in "changed". Throws for a layout that cannot be read.
+ * A parsed layout (nestParseLayout) as placements for nestPlace: { placements, changed, otherSettings, fits }. ids: what each
+ * part is called. measures: nestMeasures of the parts, or undefined to skip the checks; a placement whose "check" is
+ * missing or differs (nestCheckSame) is left out and its id listed in "changed". "fits": the layout places every copy
+ * of every part, each still what its full check says, on these settings: nothing to lay out again. Throws for a layout
+ * that cannot be read.
  */
-export function nestLayoutPlacements(context is Context, definition is map, layout is map, parts is array, ids is array, areas) returns map
+export function nestLayoutPlacements(context is Context, definition is map, layout is map, parts is array, ids is array, measures) returns map
 {
     var index = {};
     for (var i = 0; i < size(parts); i += 1)
@@ -550,6 +617,7 @@ export function nestLayoutPlacements(context is Context, definition is map, layo
     var next = makeArray(size(parts), 0);
     var placements = [];
     var changed = [];
+    var full = true;
     for (var e in layout.placements)
     {
         if (!(e is map) || !(e.id is string))
@@ -571,12 +639,17 @@ export function nestLayoutPlacements(context is Context, definition is map, layo
         if (used[e.id ~ "/" ~ copy] == true)
             throw regenError("The layout places copy " ~ copy ~ " of \"" ~ e.id ~ "\" twice.", ["layout"]);
         used[e.id ~ "/" ~ copy] = true;
-        const before = nestReadCheck(e.check);
-        if (areas != undefined && (before == undefined || !nestSameSize(before[0], before[1], before[2], part.flat, areas[i])))
+        if (measures != undefined)
         {
-            if (!isIn(e.id, changed))
-                changed = append(changed, e.id);
-            continue;
+            const before = nestReadCheck(e.check);
+            const same = before == undefined ? { "same" : false, "full" : false } : nestCheckSame(before, measures[i].numbers);
+            full = full && same.full;
+            if (!same.same)
+            {
+                if (!isIn(e.id, changed))
+                    changed = append(changed, e.id);
+                continue;
+            }
         }
         const sheet = e.sheet == undefined ? 0 : nestNumber(e.sheet, "\"sheet\"");
         if (sheet < 0 || sheet != round(sheet))
@@ -598,7 +671,13 @@ export function nestLayoutPlacements(context is Context, definition is map, layo
         placements = append(placements, { "placedPart" : part.body, "copy" : copy, "sheet" : sheet, "x" : x * 1000, "y" : y * 1000,
                     "angle" : angle * 1000, "w" : part.flat.w, "h" : part.flat.h, "lock" : part.lock, "flip" : e.flip == true });
     }
-    return { "placements" : placements, "changed" : changed, "otherSettings" : nestOtherSettings(definition, layout.settings) };
+    const otherSettings = nestOtherSettings(definition, layout.settings);
+    var every = true;
+    for (var i = 0; i < size(parts); i += 1)
+        for (var k = 0; k < parts[i].item.copies; k += 1)
+            every = every && used[ids[i] ~ "/" ~ k] == true;
+    return { "placements" : placements, "changed" : changed, "otherSettings" : otherSettings,
+            "fits" : measures != undefined && full && every && size(changed) == 0 && !otherSettings };
 }
 
 // The pasted layout as placements for nestPlace (Nest's External tab). Parts changed since Export are an error.

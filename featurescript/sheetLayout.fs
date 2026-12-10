@@ -58,43 +58,49 @@ export const sheetLayout = defineFeature(function(context is Context, id is Id, 
         var ids = [];
         for (var i = 0; i < size(parts); i += 1)
             ids = append(ids, "" ~ (i + 1));
-        const exported = nestExportText(context, definition, parts, ids);
+        const measures = nestMeasures(context, parts);
         var problem = "";
-        if (definition.layout == "")
-            reportFeatureInfo(context, id, size(parts) ~ (size(parts) == 1 ? " part is" : " parts are") ~ " ready for a layout tool.");
-        else
+        var placed = undefined;
+        if (definition.layout != "")
         {
             // A layout that cannot be used leaves the parts where they are, with a warning: an error would undo the export too.
-            var placed = undefined;
             try
             {
-                placed = nestLayoutPlacements(context, definition, nestParseLayout(definition.layout), parts, ids, exported.areas);
+                placed = nestLayoutPlacements(context, definition, nestParseLayout(definition.layout), parts, ids, measures);
             }
             catch (error)
             {
                 problem = error.customMessage is string ? error.customMessage : "The layout cannot be read.";
             }
-            if (placed != undefined)
-            {
-                var place = mergeMaps(definition, nestSettings(definition));
-                place.placements = placed.placements;
-                place.distanceCheck = false;
-                place.parkErrors = true;
-                nestPlace(context, id, place, parts, "Lay out again.", true);
-                if (size(placed.changed) > 0)
-                    problem = "Changed since the layout was made: part " ~ placed.changed[0] ~ (size(placed.changed) > 1 ? " and " ~ (size(placed.changed) - 1) ~ " more" : "") ~
-                        ". Lay out again.";
-                else if (placed.otherSettings)
-                    problem = "The layout was made for another sheet or distance. Lay out again.";
-            }
+        }
+        // A layout that still fits every part as it is needs no export: reading the outlines is most of a rebuild. Emptying
+        // the Layout brings the export back for laying out again (README.md, "When there is no export").
+        const fits = placed != undefined && placed.fits;
+        const exported = fits ? undefined : nestExportText(context, definition, parts, ids, measures);
+        if (definition.layout == "")
+            reportFeatureInfo(context, id, size(parts) ~ (size(parts) == 1 ? " part is" : " parts are") ~ " ready for a layout tool.");
+        if (placed != undefined)
+        {
+            var place = mergeMaps(definition, nestSettings(definition));
+            place.placements = placed.placements;
+            place.distanceCheck = false;
+            place.parkErrors = true;
+            nestPlace(context, id, place, parts, "Lay out again.", true);
+            if (size(placed.changed) > 0)
+                problem = "Changed since the layout was made: part " ~ placed.changed[0] ~ (size(placed.changed) > 1 ? " and " ~ (size(placed.changed) - 1) ~ " more" : "") ~
+                    ". Lay out again.";
+            else if (placed.otherSettings)
+                problem = "The layout was made for another sheet or distance. Lay out again.";
         }
         // For the layout tool: the export, and which part each id is.
         for (var i = 0; i < size(parts); i += 1)
             setAttribute(context, { "entities" : parts[i].body, "name" : SHEET_LAYOUT_ATTRIBUTE,
-                        "attribute" : i == 0 ? { "feature" : id[0], "id" : ids[i], "export" : exported.text } : { "feature" : id[0], "id" : ids[i] } });
+                        "attribute" : i == 0 && exported != undefined ? { "feature" : id[0], "id" : ids[i], "export" : exported.text } :
+                            { "feature" : id[0], "id" : ids[i] } });
         // For people: the same text as a variable to read in the Variable table, one per Sheet layout: #sheetLayout for the
-        // first, #sheetLayout2, #sheetLayout3… for the ones after it (one name for all of them showed only the last).
-        setVariable(context, sheetLayoutVariable(context), exported.text);
+        // first, #sheetLayout2, #sheetLayout3… for the ones after it (one name for all of them showed only the last). Empty
+        // while the layout fits, so the names stay as they were.
+        setVariable(context, sheetLayoutVariable(context), exported == undefined ? "" : exported.text);
         if (problem != "")
         {
             const placing = getFeatureWarning(context, id);

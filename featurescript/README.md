@@ -120,8 +120,11 @@ Exported (`forTool`, or the Sheet layout attribute):
   or standing upright, and no picked top face), so the layout may turn it over. `"fixed"` when it has a top side
   (pockets, chamfers, a picked top face).
 - `angles`: only for a part that keeps its grain: the angles it may lie at. Without it, any angle.
-- `check`: the part's box (micrometres) and footprint (hundredths of mm²) as exported. A layout tool echoes it back,
-  so a part changed since can be told apart.
+- `check`: what the part was when exported, as whole numbers: its box (micrometres), its footprint (hundredths of mm²),
+  then the footprint's edges: how many, how long (micrometres), how far their middle sits from the box's middle along x
+  and y (micrometres, either way), and how they spread about it (thousandths of mm³: xx, yy, xy). Moving a hole changes
+  the last ones where the area stays. A layout tool echoes it back without reading it, so a part changed since can be
+  told apart. Older exports have the first three only; they are still read.
 - For SVG (y down): a piece from p to q with bulge b is `A r r 0 large sweep q` with r = |pq| / (2 sin(2 atan|b|)),
   large = 1 when |b| > 1 and sweep = 1 when b < 0. (Flipping y keeps the picture, so b > 0 still turns
   counterclockwise on screen, and SVG's sweep 1 is clockwise on screen.)
@@ -156,7 +159,8 @@ Format 2 (before December 2026) is not read any more: export again.
 has the same parts and sheet settings as Nest, plus *Layout*, and no buttons. It never packs and does nothing slow:
 
 - On every rebuild, it writes the export onto the parts as attribute `nestSheetLayout`. Every part listed gets
-  `{feature, id}`, and the first also gets `export` (the text above). The ids are `"1"`, `"2"`, ... in list order.
+  `{feature, id}`, and the first also gets `export` (the text above), except while the layout fits (below). The ids
+  are `"1"`, `"2"`, ... in list order.
   A tool reads them with one call to the FeatureScript evaluate endpoint, returning
   `getAttributes(context, { "entities" : qHasAttribute("nestSheetLayout") })`, and maps ids to part ids through the
   bodies the attributes sit on.
@@ -166,7 +170,15 @@ has the same parts and sheet settings as Nest, plus *Layout*, and no buttons. It
 - Then it moves the parts there. It only checks what is cheap: ids, copies, checks, the margins. It does not measure
   the distance between parts (the tool keeps it). Problems are warnings, never errors (an error would undo the export):
   the part is parked left of the sheets, or for a layout that cannot be read nothing moves.
-
+- **While the layout fits, there is no export.** Reading the outlines is most of a rebuild, so Sheet layout skips it
+  when the layout places every copy of every part, on the same sheet and distance, and every part is still what its
+  full `check` says. Then no part carries `export` and the variable is `""`; the parts keep `{feature, id}`. Anything
+  else exports as before: a part changed or added, a copy left out, other settings, a layout that cannot be read, or
+  a check of the older, three-number kind. A tool that finds a Sheet layout with a layout but no export knows it is laid
+  out and up to date. To lay out again it first writes an empty layout, rebuilds, and reads the export.
+- What the check misses: a change that keeps the box, the area, the number and length of the footprint's edges, and
+  where they sit and how they spread, such as two equal holes swapping places, or a hole moved to its mirror place
+  about the box's middle.
 ## Local test
 
     fsrun run tests/nest-test.fs --import-root . --step /tmp/nest.step                  # layout, pocket side
@@ -216,4 +228,5 @@ remembered values are only checked in Onshape (list below).
 13. Sheet layout: insert it, pick parts, rebuild. The FeatureScript evaluate call with `qHasAttribute("nestSheetLayout")`
     returns the export. Write a layout through the API: the parts move. Change a part: it is parked with a warning. Write
     bad JSON: a warning, nothing moves, the export is still readable. A placement with `flip`: the part turned over.
-    Rebuild time with 30 parts (it exports on every rebuild).
+    Rebuild time with 30 parts, with an empty layout and with a layout that fits (no export then). The check stays the
+    same when the part is moved or turned upstream (evApproximateMassProperties on its edges is exact enough there).
