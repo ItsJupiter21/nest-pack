@@ -4,7 +4,7 @@ import(path : "onshape/std/common.fs", version : "3132.0");
 sheetLayoutIcon::import(path : "52bd477d70255beb980cba84", version : "255aaf19f1bfbed5ff9ebcf3");     // doc/sheet-layout-icon.svg
 export import(path : "cfdbcb74b4635e582b1bc6fe", version : "8bc4d09383f233c41e374405"); // nestCommon.fs
 import(path : "0e202c45ef96bed868390e43", version : "4b83071de9351fa06b0f9189"); // nestPlace.fs
-import(path : "cc919496b674304a85e9a0a4", version : "81e9f8696bd42ca612d4c438"); // nestExternal.fs
+import(path : "cc919496b674304a85e9a0a4", version : "e7bced17526a40a7f069cb5b"); // nestExternal.fs
 
 // Sheet layout: Nest's External tab on its own, for layout tools that work through Onshape's API. On every rebuild it
 // writes the parts and the settings (format "nest-layout 3", README.md) into an attribute on the parts, and into the
