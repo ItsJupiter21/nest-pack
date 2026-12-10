@@ -212,6 +212,12 @@ async def steps(browser, url, export, seconds):
     yield "#demo loads the demo and nests", (bool(demo) and demo.get("type") != "timeout" and demo["problems"] == []
         and "Turnbuckle Support Plate" in await browser.js("document.getElementById('nestin').value"))
     await browser.js("(() => { document.getElementById('neststop').click(); return true; })()")
+    # The engine behind the page's runs: sparrow (WebAssembly) in its workers, not the SVGnest fallback.
+    engine = await browser.js("""(async () => { const P = await import(new URL('src/index.js', document.baseURI).href);
+      const data = P.parseExport(document.getElementById('nestin').value).data; let engine = 'svgnest';
+      const run = P.startNesting(data, { workers: 2, quietMs: 500, onBest: (b) => { engine = b.engine || 'svgnest'; } });
+      await run.done; return engine; })()""")
+    yield f"the workers run the sparrow engine ({engine})", engine == "sparrow"
     await browser.js("(() => { location.hash = '#nest=%E0%A4%A'; return true; })()")      # the same page: hashchange
     await asyncio.sleep(.5)
     yield "a broken Link: a message", await browser.js(

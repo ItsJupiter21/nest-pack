@@ -10,7 +10,7 @@
     ".": { "types": "./src/index.d.ts", "default": "./src/index.js" },
     "./worker": "./src/worker.js"
   },
-  "files": ["src", "LICENSE", "SVGnest-LICENSE.txt"],
+  "files": ["src", "LICENSE", "SVGnest-LICENSE.txt", "sparrow-LICENSE.txt", "THIRD-PARTY.md"],
   "scripts": {
     "test": "node --test test/*.test.js",
     "test:browser": "node test/browser-run.js && node test/browser-run.js factory"

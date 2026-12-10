@@ -4,11 +4,14 @@
 
 Packs flat parts onto sheets for CNC cutting, from the export of Onshape's **Nest** and **Sheet layout** features (format
 `nest-layout 3`, documented in [`featurescript/README.md`](featurescript/README.md#format)). It runs in the browser, in web
-workers, and checks every layout before handing it back. Plain ES modules, no build step, no dependencies.
+workers, and checks every layout before handing it back. Plain ES modules, no build step for hosts, no dependencies (the
+engine's WebAssembly is built in `engine-sparrow/` and committed, inlined, in `src/sparrow/`).
 
 Used by FRCDesignApp (a vendored copy) and meant for the 4481 CAM tools page as well.
 
-The packer is SVGnest's method (Jack Qiao, MIT): no-fit polygons and a genetic algorithm. `src/vendor/` holds
+The packer is **sparrow** (Jeroen Gardeyn, MIT) on **jagua-rs** (Jeroen Gardeyn, MPL-2.0), run as WebAssembly; see
+"The sparrow engine" below and `THIRD-PARTY.md`. Where WebAssembly can't run (a content security policy without
+`wasm-unsafe-eval`), it falls back to SVGnest's method (Jack Qiao, MIT): no-fit polygons and a genetic algorithm. `src/vendor/` holds
 SVGnest's `geometryutil.js` and `placementworker.js` and the Clipper library it uses (Angus Johnson, Boost Software
 License; its notice is at the top of `clipper.js`). Each vendored file starts with a short note saying what was changed
 to load it as an ES module.
@@ -42,13 +45,22 @@ page always runs this version of nest-pack.
   tolerance from the curve.
   - The packer uses two tolerances (`LEVELS`: 2 and 0.5 mm, all straight; `coarse` is 0.1 mm); `dense` (1 µm) is what
     the checker uses, and keeps arcs exact.
-- **Coarse to fine**: the search runs at 2 mm, where a no-fit polygon is about 8 times quicker than at 0.1 mm (on a
+- **The sparrow engine** (`sparrow.js`, `engine-sparrow/`): sheets are filled one by one. Each copy, biggest first,
+  goes where sparrow's placement search finds a clear spot (its "lowest, then leftmost" rule); copies left over are then
+  pushed in one at a time with sparrow's separator, which moves the parts apart again or gives up (the copy waits for a
+  later sheet). The first pass skips the pushing and gives a whole layout within seconds; later passes use other seeds
+  (another last sheet) and push harder (fewer sheets), on the helper workers, and the best is kept: fewest sheets, then
+  the least of the last sheet's width. Outlines are the 0.1 mm packing polygons, simplified within 0.1 mm while still
+  holding the part; jagua-rs grows each by half the distance (plus 5 µm). Parts are read in once per worker, so later
+  passes are quick (on 160 robot plates: about 6 s to read them in, 0.3 s for a quick pass). Holes are not used yet.
+  `engine-sparrow/build-wasm.sh` rebuilds `src/sparrow/` (Rust, wasm32-unknown-unknown, wasm-bindgen-cli 0.2.130).
+- **SVGnest fallback, coarse to fine**: the search runs at 2 mm, where a no-fit polygon is about 8 times quicker than at 0.1 mm (on a
   robot's plates: 82 against 626 ms) for the same layouts. When it stops by itself, its best order is placed once more
   at 0.5 mm and kept if that is better. Placing parts one by one with finer outlines moves them a little rather than
   packing them tighter (on a 53-part job: no better at 0.5 or 0.1 mm), so the finer step is not run during the search.
   Every level holds the whole part, so every layout from any level is valid; `onBest` says which level a layout came
   from (`tolerance`).
-- **Packing** (`packer.js`): each part grows by half the distance plus 5 µm (Clipper offset, mitred), then SVGnest
+- **SVGnest fallback, packing** (`packer.js`): each part grows by half the distance plus 5 µm (Clipper offset, mitred), then SVGnest
   packs. A part with `up: "any"` may be turned over: it is mirrored (x → w − x) before turning, and the layout says
   `"flip": true`. Only the part's `angles` are used when it has them (grain), else 0, 90, 180 and 270 degrees.
   Holes are not used for packing (no parts inside other parts' holes yet).
@@ -104,9 +116,10 @@ keeps these the same within an `API_VERSION`:
 - **Seeds:** the same seed, data and nest-pack version give the same run. A new engine may run other tries for
   the same seed.
 
-What belongs to today's engine (SVGnest's method, `src/engine.js`) and may change with it: `pack` and its options
-(`maxTries`, `nfp`, `levels`, `tolerance`, `earlierSheets`), `LEVELS`, `QUIET`, `EARLIER_SHEETS`, extra `onBest`
-fields such as `tolerance`, and the geometry helpers below. A new engine replaces `src/engine.js`, keeps the shape it
+What belongs to today's engine (sparrow's, with SVGnest's as the fallback, `src/engine.js`) and may change with it:
+`pack` and its options (`maxTries`, `nfp`, `levels`, `tolerance`, `earlierSheets`), `LEVELS`, `QUIET`,
+`EARLIER_SHEETS`, extra `onBest` fields such as `tolerance` and `engine` ("sparrow" when sparrow gave the layout), and
+the geometry helpers below. A new engine replaces `src/engine.js`, keeps the shape it
 describes (`pack` plus `tasks` for the helpers), and needs no change in any host.
 
 **Hosts that share the page** (inside Onshape, next to a 3D view): pass a `workers` below the core count, for example
