@@ -7,9 +7,9 @@ export import(path : "cfdbcb74b4635e582b1bc6fe", version : "8bc4d09383f233c41e37
 export import(path : "fa137f22fde09fba9b9e6cf2", version : "2cb551d6c548101d90955041"); // nestRects.fs
 export import(path : "d0e47ce81be9f6992aaacb51", version : "82f8ac3c608d6ff214b5f11e"); // nestOutline.fs
 export import(path : "6819ff45e89650a7245fb620", version : "0cc66e6dec777a9c69e76b5f"); // nestPack.fs
-export import(path : "74f37d3f3a4304cbc8cd3003", version : "fc66ae9817172f375cefc25a"); // nestUi.fs
+export import(path : "74f37d3f3a4304cbc8cd3003", version : "4fe52f4fd88aaa501f6c2ff7"); // nestUi.fs
 export import(path : "0e202c45ef96bed868390e43", version : "4b83071de9351fa06b0f9189"); // nestPlace.fs
-export import(path : "cc919496b674304a85e9a0a4", version : "e7bced17526a40a7f069cb5b"); // nestExternal.fs
+export import(path : "cc919496b674304a85e9a0a4", version : "06cb678b9ee7645a5dbb479e"); // nestExternal.fs
 
 // Nest: lays picked flat parts on sheets and keeps them there. Pressing the Nest button packs the
 // parts' rectangles (editing logic) and stores the result in hidden parameters; regenerating only
