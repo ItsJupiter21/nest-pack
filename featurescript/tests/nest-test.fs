@@ -1170,6 +1170,11 @@ export function sheet()
         check(found.parsed.parts[0].id == "1" && found.parsed.parts[2].copies == 3 && found.parsed.parts[2].up == "any", "sheet layout: ids are the list's order");
         check(parseJson(getVariable(c, SHEET_LAYOUT_VARIABLE)) == found.parsed, "sheet layout: the export is also the variable #sheetLayout");
         check(boxOf(c, s.t[2]) == before, "sheet layout: without a layout nothing moves");
+        // A second Sheet layout gets its own variable, the first keeps its own.
+        check(runSheet(c, newId() + "s2", s.d) == "", "sheet layout: a second one runs");
+        check(getVariable(c, (SHEET_LAYOUT_VARIABLE ~ "2")) is string, "sheet layout: the second one writes #sheetLayout2");
+        check(parseJson(getVariable(c, SHEET_LAYOUT_VARIABLE ~ "2")) == found.parsed, "sheet layout: #sheetLayout2 is the second one's export");
+        check(sheetLayoutVariable(c) == (SHEET_LAYOUT_VARIABLE ~ "3"), "sheet layout: the next would write #sheetLayout3");
         for (var p in found.parsed.parts)
             checks[p.id] = p.check;
     }

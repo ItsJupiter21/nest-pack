@@ -8,12 +8,33 @@ import(path : "cc919496b674304a85e9a0a4", version : "84d1b1ebcd1b679485617945");
 
 // Sheet layout: Nest's External tab on its own, for layout tools that work through Onshape's API. On every rebuild it
 // writes the parts and the settings (format "nest-layout 3", README.md) into an attribute on the parts, and into the
-// variable #sheetLayout to look at, and applies the layout a tool wrote into "Layout". It never packs and has no
+// variable #sheetLayout (#sheetLayout2… for the ones after the first) to look at, and applies the layout a tool wrote into "Layout". It never packs and has no
 // buttons, so it stays quick; it does not measure the distance between parts either (the tool keeps it), only that
 // parts lie inside the margins and are as exported.
 
 export const SHEET_LAYOUT_ATTRIBUTE = "nestSheetLayout";
 export const SHEET_LAYOUT_VARIABLE = "sheetLayout";      // the export again, to look at in the Variable table
+
+// The first variable name no Sheet layout before this one has taken: sheetLayout, sheetLayout2, sheetLayout3…
+export function sheetLayoutVariable(context is Context) returns string
+{
+    for (var n = 1; n < 1000; n += 1)
+    {
+        const name = n == 1 ? SHEET_LAYOUT_VARIABLE : SHEET_LAYOUT_VARIABLE ~ n;
+        var taken = true;
+        try silent
+        {
+            getVariable(context, name);
+        }
+        catch
+        {
+            taken = false;
+        }
+        if (!taken)
+            return name;
+    }
+    return SHEET_LAYOUT_VARIABLE;
+}
 
 annotation { "Feature Type Name" : "Sheet layout", "Icon" : sheetLayoutIcon::BLOB_DATA,
         "Feature Type Description" : "Puts flat parts where a layout tool says. The tool reads the parts from this feature and writes the layout back; " ~
@@ -71,8 +92,9 @@ export const sheetLayout = defineFeature(function(context is Context, id is Id, 
         for (var i = 0; i < size(parts); i += 1)
             setAttribute(context, { "entities" : parts[i].body, "name" : SHEET_LAYOUT_ATTRIBUTE,
                         "attribute" : i == 0 ? { "feature" : id[0], "id" : ids[i], "export" : exported.text } : { "feature" : id[0], "id" : ids[i] } });
-        // For people: the same text as a variable, #sheetLayout, to read in the Variable table.
-        setVariable(context, SHEET_LAYOUT_VARIABLE, exported.text);
+        // For people: the same text as a variable to read in the Variable table, one per Sheet layout: #sheetLayout for the
+        // first, #sheetLayout2, #sheetLayout3… for the ones after it (one name for all of them showed only the last).
+        setVariable(context, sheetLayoutVariable(context), exported.text);
         if (problem != "")
         {
             const placing = getFeatureWarning(context, id);
