@@ -3,12 +3,13 @@
 import { checkLayout } from "./check.js";
 
 /** Runs one packing: post({ type: "best" | "progress" | "done", ... }) for the host. */
-export async function runMain({ engine, data, quietMs, seed, run, helpers, post, watch }) {
+export async function runMain({ engine, data, quietMs, seed, run, helpers, post, watch, partsInHoles }) {
   let rejected = 0;
   const result = await engine.pack(data, {
     quietMs,
     seed,
     run,
+    ...(partsInHoles ? { fillHoles: true } : {}),
     helpers,
     onBest: (best) => {
       const problems = checkLayout(data, best.layout).problems;

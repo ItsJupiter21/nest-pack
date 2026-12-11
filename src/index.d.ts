@@ -134,6 +134,11 @@ export interface NestOptions {
     helpers?: number;
     /** A Worker of nest-pack's one worker file ("nest-pack/worker"), for hosts whose bundler builds workers itself. */
     createWorker?: () => Worker;
+    /**
+     * Put small parts in big parts' holes before packing (sparrow engine; SVGnest's packer ignores it): the holes are
+     * filled first, and a part with parts in its holes is packed as one. Default false.
+     */
+    partsInHoles?: boolean;
 }
 /** Whether startNesting's onFrame can run here (it needs WebAssembly). */
 export function canWatch(): boolean;

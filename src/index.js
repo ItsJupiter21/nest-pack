@@ -30,12 +30,14 @@ export function canWatch() {
  *     never for Onshape); left out where canWatch() is false (then it packs as without it);
  *   workers: how many workers in all (default: the cores; hosts that share the page should use fewer), helpers: the
  *     older way to say it (workers - 1);
+ *   partsInHoles: put small parts in big parts' holes before packing (sparrow engine; SVGnest's packer ignores it):
+ *     the holes are filled first and a part with parts in its holes is packed as one. Default false.
  *   createWorker: () => Worker, for hosts whose bundler builds workers itself: a Worker of nest-pack's one worker file
  *     ("nest-pack/worker"). Default: that file, next to this one.
  * Gives { stop(), done }: done resolves with the last best ({ layout, sheets, tooBig, tries, stopped, none }) when the
  * packing stops by itself or stop() is called, and rejects when a worker breaks the run.
  */
-export function startNesting(data, { onBest, onProgress, onFrame, quietMs, seed, workers, helpers, createWorker } = {}) {
+export function startNesting(data, { onBest, onProgress, onFrame, quietMs, seed, workers, helpers, createWorker, partsInHoles } = {}) {
   const cores = (typeof navigator !== "undefined" && navigator.hardwareConcurrency) || 4;
   // (watching it work runs one pass at a time, in one worker, so its frames come in order)
   if (onFrame && !canWatch()) onFrame = undefined;
@@ -79,7 +81,7 @@ export function startNesting(data, { onBest, onProgress, onFrame, quietMs, seed,
     end();
     fail(new Error(event.message || "The packing worker failed"));
   };
-  main.postMessage({ role: "main", data, quietMs, seed, ports, watch: !!onFrame }, ports);
+  main.postMessage({ role: "main", data, quietMs, seed, ports, watch: !!onFrame, partsInHoles: !!partsInHoles }, ports);
   return {
     done,
     stop() {

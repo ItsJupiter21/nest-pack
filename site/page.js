@@ -235,6 +235,7 @@ function start() {
   // The seed is the text as pasted, spaces and all: the same text runs the same tries, and a space anywhere runs others.
   const run = startNesting(data, {
     seed: $("nestin").value,
+    partsInHoles: $("nestholes").checked,
     onBest: (b) => { best = b; tries = b.tries; showBest(); showState(); },
     onProgress: (p) => { tries = p.tries; },
     // (watching runs one worker, one try at a time: slower, but every move can be seen)

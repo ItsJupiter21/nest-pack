@@ -53,7 +53,7 @@ page always runs this version of nest-pack.
   the least of the last sheet's width. Outlines are the 0.1 mm packing polygons, simplified within 0.1 mm while still
   holding the part; jagua-rs grows each by half the distance (plus 5 µm). Parts are read in once per worker, so later
   passes are quick (on 160 robot plates: about 6 s to read them in, 0.3 s for a quick pass).
-- **Parts in holes** (sparrow engine, trial on branch `part-in-hole`; `pack(data, { fillHoles: true })`): before
+- **Parts in holes** (sparrow engine; `startNesting`'s `partsInHoles`, the engine's `pack(data, { fillHoles: true })`): before
   packing, the holes a part could go in are filled (`holesPlan`, the engine's `fill`): each big part's holes, the
   biggest first, are containers of their own (shrunk by half the distance), and the biggest part that finds a clear
   spot goes in (sparrow's placement search), again until none does. A part with parts in its holes is then packed as
@@ -93,11 +93,13 @@ const run = startNesting(data, { onBest: ({ layout, sheets }) => show(layout), q
 // run.stop() whenever; run.done resolves with { layout, sheets, tooBig, tries, stopped, none }.
 ```
 
-- `startNesting(data, { onBest, onProgress, quietMs, seed, workers, createWorker })`: the entry point for hosts.
+- `startNesting(data, { onBest, onProgress, quietMs, seed, workers, createWorker, partsInHoles })`: the entry point for hosts.
   Starts `workers` module workers in all (default: the cores; `helpers` is the older way to say `workers − 1`), joined by
   MessagePorts, so no worker starts another. It stops by itself after `quietMs` (default 60 s) without a better layout.
   `createWorker: () => Worker` is for hosts whose bundler builds workers itself: give it a Worker of nest-pack's one
   worker file, `nest-pack/worker`. Without it, nest-pack starts that file from next to `index.js`.
+  `partsInHoles: true` puts small parts in big parts' holes first (see Parts in holes above; default false). The page
+  ticks it by default.
 - `onFrame(frame)` (an option of `startNesting`): watch it work. It runs one worker, so it finds layouts more slowly, and
   sends every step of the pass being worked out, faster than the eye (the page plays them back at its own pace):
   `{ pass, sheet, stage, part, layout }`. `stage` is
