@@ -493,7 +493,12 @@ export function nestUpAny(context is Context, item is map, body is Query, flat i
     if (!isQueryEmpty(context, item.topFace))
         return false;
     const faces = qOwnedByBody(body, EntityType.FACE);
-    const planes = qGeometry(faces, GeometryType.PLANE);
+    // (the sides standing straight up pass, found in one query: planes square to the sheet, upright cylinders, faces extruded
+    // straight up. Only the rest is measured face by face, a few on a plate rather than every pocket wall: 43 ms a part was
+    // most of a Sheet layout's reading of its layout, 2026-12-11)
+    const up = inverse(flat.transform).linear * vector(0, 0, 1);
+    const rest = qSubtraction(faces, qFacesParallelToDirection(faces, up));
+    const planes = qGeometry(rest, GeometryType.PLANE);
     for (var face in evaluateQuery(context, planes))
     {
         const p = evPlane(context, { "face" : face });
@@ -506,7 +511,7 @@ export function nestUpAny(context is Context, item is map, body is Query, flat i
     for (var u in [0.1, 0.5, 0.9])
         for (var v in [0.1, 0.5, 0.9])
             parameters = append(parameters, vector(u, v));
-    for (var face in evaluateQuery(context, qSubtraction(faces, planes)))
+    for (var face in evaluateQuery(context, qSubtraction(rest, planes)))
         for (var tangent in evFaceTangentPlanes(context, { "face" : face, "parameters" : parameters }))
             if (abs((flat.transform.linear * tangent.normal)[2]) > 1e-6)
                 return false;

@@ -157,6 +157,8 @@ function nestGrainDirection(context is Context, item is map, up is Vector)
 }
 
 // The thickness of a part lying flat, in micrometres, or undefined for one without planar faces.
+// A part's thickness (micrometres) with the up direction and the box it was measured in: { t, up, bounds }, or undefined.
+// (Sheet layout's frame is that box: nestFlat takes up and bounds from here rather than measuring the part again.)
 function nestThickness(context is Context, body is Query, topFace is Query)
 {
     const up = nestUp(context, body, topFace);
@@ -164,7 +166,7 @@ function nestThickness(context is Context, body is Query, topFace is Query)
         return undefined;
     const cs = coordSystem(vector(0, 0, 0) * meter, nestReference(up), up);
     const bb = evBox3d(context, { "topology" : body, "cSys" : cs, "tight" : true });
-    return nestUm(bb.maxCorner[2] - bb.minCorner[2]);
+    return { "t" : nestUm(bb.maxCorner[2] - bb.minCorner[2]), "up" : up, "bounds" : bb };
 }
 
 // The parts to nest: { items, found }. Picking by thickness adds every other solid of that thickness to
@@ -184,12 +186,14 @@ export function nestItems(context is Context, definition is map) returns map
                     qHasAttribute(NEST_ATTRIBUTE), qHasAttribute(NEST_SHEET_ATTRIBUTE)]));
     for (var body in evaluateQuery(context, others))
     {
-        const t = nestThickness(context, body, qNothing());
-        if (t == undefined)
+        const measured = nestThickness(context, body, qNothing());
+        if (measured == undefined)
             continue;
+        const t = measured.t;
         found[t] = (found[t] == undefined ? 0 : found[t]) + 1;
         if (abs(t - nestUm(definition.thickness)) <= NEST_SAME_THICKNESS)
-            items = append(items, { "part" : body, "copies" : 1, "topFace" : qNothing(), "keepGrain" : false, "grainEdge" : qNothing() });
+            items = append(items, { "part" : body, "copies" : 1, "topFace" : qNothing(), "keepGrain" : false, "grainEdge" : qNothing(),
+                        "up" : measured.up, "bounds" : measured.bounds });
     }
     return { "items" : items, "found" : found };
 }
@@ -201,7 +205,8 @@ export function nestItems(context is Context, definition is map) returns map
 export function nestFlat(context is Context, item is map) returns map
 {
     const body = item.part;
-    const up = nestUp(context, body, item.topFace);
+    // (a part picked by its thickness was measured already: nestItems)
+    const up = item.up != undefined ? item.up : nestUp(context, body, item.topFace);
     if (up == undefined)
         return { "error" : "has no flat face" };
     const x = nestReference(up);
@@ -215,7 +220,7 @@ export function nestFlat(context is Context, item is map) returns map
         angles = [nestAngle(grain, x, y, 180)];
     }
     else if (item.asDrawn == true)
-        return nestFlatAt(context, body, up, x, y, 0);
+        return nestFlatAt(context, body, up, x, y, 0, item.bounds);
     else
         angles = nestAngles(context, body, up, x, y);
 
@@ -257,10 +262,11 @@ export function nestFlat(context is Context, item is map) returns map
 // The part as it lies in its Part Studio, turned `angle` degrees: for a layout tool that packs outlines and turns the parts
 // itself (Sheet layout). The box of least area only helps a packer of boxes (Nest's own): for outlines it can turn a plate
 // so that it fits the sheet only on the slant (a turret plate drawn square on came out at 39°: 633 × 609 for 800 × 496).
-function nestFlatAt(context is Context, body is Query, up is Vector, x is Vector, y is Vector, angle is number) returns map
+function nestFlatAt(context is Context, body is Query, up is Vector, x is Vector, y is Vector, angle is number, bounds) returns map
 {
     const cs = coordSystem(vector(0, 0, 0) * meter, x * cos(angle * degree) + y * sin(angle * degree), up);
-    const bb = evBox3d(context, { "topology" : body, "cSys" : cs, "tight" : true });
+    // (bounds: the part's box in this frame, measured already at angle 0)
+    const bb = bounds != undefined && angle == 0 ? bounds : evBox3d(context, { "topology" : body, "cSys" : cs, "tight" : true });
     const d = (bb.maxCorner - bb.minCorner) / meter;
     return { "transform" : transform(-bb.minCorner) * fromWorld(cs), "w" : nestUmUp(d[0] * meter), "h" : nestUmUp(d[1] * meter), "t" : nestUm(d[2] * meter) };
 }
