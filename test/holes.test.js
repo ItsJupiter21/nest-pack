@@ -150,11 +150,11 @@ test("fillHoles with helpers: the job as it is packs while a helper fills the ho
   assert.ok(order.lastIndexOf("solve") > order.indexOf("fill"), "passes after the fill (the filled job)");
 });
 
-test("watching with helpers: one pass at a time is watched (never the first), its frames in the parts' own ids, the layouts as without", async () => {
+test("watching with helpers: the fill first, then one pass at a time (never the first), frames in the parts' own ids, the layouts as without", async () => {
   const data = job();
   let out = 0, most = 0, firstWatched = null;
   const run = (task, payload, onFrame) => new Promise((done) => setTimeout(() => {
-    if (payload.watch) { out++; most = Math.max(most, out); if (firstWatched === null) firstWatched = payload.seed; engineWatch(onFrame); }
+    if (payload.watch) { out++; most = Math.max(most, out); if (task === "solve" && firstWatched === null) firstWatched = payload.seed; engineWatch(onFrame); }
     try {
       done(engineTasks[task](payload));
     } finally {
@@ -168,6 +168,13 @@ test("watching with helpers: one pass at a time is watched (never the first), it
   assert.ok(frames.length > 3, `frames (${frames.length})`);
   assert.equal(most, 1, "one watched pass at a time");
   assert.notEqual(firstWatched, (1 >>> 0), "the first pass isn't watched");
+  // the fill's frames come first: the host on the first sheet, one more part in its hole each time, all clear
+  const fill = frames.filter((f) => f.stage === "fill" || f.stage === "full");
+  assert.ok(fill.length >= 2, `fill frames (${fill.length})`);
+  assert.deepEqual(frames.slice(0, fill.length), fill, "the fill's frames before any pass's");
+  const went = fill.filter((f) => f.stage === "fill");
+  went.forEach((f, i) => assert.ok(i === 0 || f.inside >= went[i - 1].inside || f.copy !== went[i - 1].copy, "one more part in each time"));
+  for (const f of fill) assert.deepEqual(checkLayout(data, f.layout).problems, [], "a fill frame is a clear layout");
   for (const f of frames) {
     assert.ok(!f.layout.placements.some((p) => p.id.includes("#filled")) && !(f.part || "").includes("#filled"), "frames in the parts' own ids");
   }

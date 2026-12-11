@@ -58,7 +58,7 @@ let livePlaying = false;
 let liveOn = false;
 let playingPass = -1;
 /** ms each kind of step stays on screen. */
-const STEP_MS = { place: 45, push: 170, press: 60, "gave up": 1200 };
+const STEP_MS = { place: 45, push: 170, press: 60, "gave up": 1200, fill: 70, full: 250 };
 
 /** A frame's copies on its sheet, placed, each with mark "hot" when it overlaps another (or is too close to it). */
 function framePlaced(frame) {
@@ -74,6 +74,8 @@ function framePlaced(frame) {
       holes: loops.holes.map((h) => place(h, pl.angle, pl.x, pl.y, flip, part.w)), box: box(outline),
     };
   });
+  // (the fill only puts parts where they are clear: and its contents lie inside their host's outline)
+  if (frame.stage === "fill" || frame.stage === "full") return items;
   for (let i = 0; i < items.length; i++) {
     for (let j = i + 1; j < items.length; j++) {
       const a = items[i].box, b = items[j].box;
@@ -92,6 +94,10 @@ function drawLive(frame) {
   const line = $("nestlivestate");
   line.classList.add("ticker");
   line.classList.toggle("stuck", frame.stage === "gave up");
+  if (frame.stage === "fill" || frame.stage === "full") {
+    line.textContent = `Filling holes · ${frame.host} · ${frame.inside} in` + (frame.stage === "full" ? ` · no room left for ${frame.part}` : "");
+    return;
+  }
   line.textContent = `Try ${frame.pass + 1} · sheet ${frame.sheet + 1} · ` + (
     frame.stage === "gave up" ? "a part got stuck, kept for later" :
     frame.stage === "place" ? "placing the parts" :

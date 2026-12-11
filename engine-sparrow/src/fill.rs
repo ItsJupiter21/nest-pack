@@ -29,6 +29,7 @@ use jagua_rs::collision_detection::hazards::filter::NoFilter;
 use jagua_rs::geometry::geo_traits::TransformableFrom;
 use sparrow::sample::search::{SampleConfig, search_placement};
 use std::sync::Arc;
+use std::time::Duration;
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct FillPart {
@@ -77,6 +78,9 @@ pub struct FillRequest {
     /// Places tried in that second try.
     #[serde(default = "tight_samples")]
     pub tight_samples: usize,
+    /// Frames for watching it work (`fill_watching`): at most one per this many ms.
+    #[serde(default)]
+    pub frame_ms: f64,
 }
 fn tight_samples() -> usize {
     100
@@ -106,6 +110,28 @@ pub struct Content {
     pub at: Placement,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub contents: Vec<Content>,
+}
+
+/// What the fill looks like right now, for watching it work: the host copy being filled (`host`, its `copy` counted
+/// from 0) and what is in its holes so far, in its frame; `part` went in last (`stage` "in") or found no room left
+/// ("full").
+#[derive(Serialize, Clone, Debug)]
+pub struct FillFrame {
+    pub host: usize,
+    pub copy: usize,
+    pub stage: &'static str,
+    pub part: Option<usize>,
+    pub contents: Vec<Content>,
+}
+
+/// Where the fill's frames go: nowhere when `sink` is None (no cost then).
+struct FillWatch<'s> {
+    sink: Option<&'s mut dyn FnMut(&FillFrame)>,
+    every: Duration,
+    last: Option<jagua_rs::Instant>,
+    /// The host copy being filled.
+    host: usize,
+    copy: usize,
 }
 
 /// How deep parts go in parts in parts' holes.
@@ -206,7 +232,8 @@ impl SampleEvaluator for TightEvaluator<'_> {
     }
 }
 
-struct Filler<'a> {
+struct Filler<'a, 's> {
+    watch: FillWatch<'s>,
     req: &'a FillRequest,
     items: Vec<Arc<Item>>,
     ids: Vec<usize>,
@@ -222,10 +249,59 @@ struct Filler<'a> {
     config: SampleConfig,
 }
 
-impl Filler<'_> {
+impl Filler<'_, '_> {
+    /// One hole's parts so far, in the host's frame; `take`: the filled copies in it take their contents from `ready`
+    /// (when only looking, the ones they would take).
+    fn placed_in(&mut self, layout: &Layout, take: bool) -> Vec<Content> {
+        let mut seen = vec![0usize; self.req.parts.len()];
+        export_layout_snapshot(&layout.save(), 0)
+            .placed_items
+            .into_iter()
+            .map(|pi| {
+                let p = pi.item_id as usize;
+                let placed = Placed {
+                    part: p,
+                    reflected: pi.transformation.reflected,
+                    rotation: pi.transformation.rotation as f64,
+                    tx: pi.transformation.translation.0 as f64,
+                    ty: pi.transformation.translation.1 as f64,
+                };
+                let pp = &self.req.parts[p];
+                let at = to_layout(&placed, &crate::Part { outline: vec![], w: pp.w, copies: 0, angles: pp.angles.clone(), flip: pp.flip }, 0, 0.0);
+                // (a filled copy goes in first, with what is in it)
+                let inside = if take {
+                    self.ready[p].pop().unwrap_or_default()
+                } else {
+                    seen[p] += 1;
+                    let r = &self.ready[p];
+                    r.len().checked_sub(seen[p]).map(|i| r[i].clone()).unwrap_or_default()
+                };
+                Content { at, contents: inside }
+            })
+            .collect()
+    }
+
+    /// A frame of the host copy being filled, if one is due: `before` (its holes done) and `layout` (the one being
+    /// filled).
+    fn show(&mut self, before: &[Content], layout: &Layout, stage: &'static str, part: Option<usize>) {
+        let w = &self.watch;
+        if w.sink.is_none() || w.last.is_some_and(|t| t.elapsed() < w.every) {
+            return;
+        }
+        let mut contents = before.to_vec();
+        contents.extend(self.placed_in(layout, false));
+        let frame = FillFrame { host: self.watch.host, copy: self.watch.copy, stage, part, contents };
+        if let Some(sink) = self.watch.sink.as_mut() {
+            sink(&frame);
+        }
+        self.watch.last = Some(jagua_rs::Instant::now());
+    }
+
     /// Fills one copy of `part`'s holes from the copies left, and the holes of what goes in them, `depth` deep.
     fn fill_part(&mut self, part: usize, depth: usize) -> Vec<Content> {
         let mut contents = Vec::new();
+        // (frames of the host copy itself: not of the parts in its parts' holes, filled after it)
+        let watched = self.watch.sink.is_some() && self.watch.host == part && depth == if self.req.small_first { 1 } else { DEPTH };
         for c in 0..self.containers[part].len() {
             let container = self.containers[part][c].clone();
             let bbox = container.outer_cd().bbox();
@@ -233,9 +309,10 @@ impl Filler<'_> {
             let mut layout = Layout::new(container);
             let mut dead = vec![false; self.items.len()];
             'more: loop {
-                for &k in &self.order {
+                for k in self.order.clone() {
                     let p = self.ids[k];
-                    let item = &self.items[k];
+                    let item = self.items[k].clone();
+                    let item = &item;
                     if dead[k] || p == part || (!self.req.small_first && self.is_host[p]) || self.left[p] == 0 || item.shape_cd().area() > room {
                         continue;
                     }
@@ -255,28 +332,23 @@ impl Filler<'_> {
                             layout.place_item(item, dt);
                             room -= item.shape_cd().area();
                             self.left[p] -= 1;
+                            if watched {
+                                self.show(&contents, &layout, "in", Some(p));
+                            }
                             continue 'more; // the biggest first again: another copy may go in too
                         }
-                        _ => dead[k] = true,
+                        _ => {
+                            dead[k] = true;
+                            if watched {
+                                self.show(&contents, &layout, "full", Some(p));
+                            }
+                        }
                     }
                 }
                 break;
             }
-            for pi in export_layout_snapshot(&layout.save(), 0).placed_items {
-                let p = pi.item_id as usize;
-                let placed = Placed {
-                    part: p,
-                    reflected: pi.transformation.reflected,
-                    rotation: pi.transformation.rotation as f64,
-                    tx: pi.transformation.translation.0 as f64,
-                    ty: pi.transformation.translation.1 as f64,
-                };
-                let pp = &self.req.parts[p];
-                let at = to_layout(&placed, &crate::Part { outline: vec![], w: pp.w, copies: 0, angles: pp.angles.clone(), flip: pp.flip }, 0, 0.0);
-                // (a filled copy goes in first, with what is in it)
-                let inside = self.ready[p].pop().unwrap_or_default();
-                contents.push(Content { at, contents: inside });
-            }
+            let placed = self.placed_in(&layout, true);
+            contents.extend(placed);
         }
         // then the holes of what went in (the copies left after this level, the biggest part first)
         if depth > 1 && !self.req.small_first {
@@ -292,6 +364,12 @@ impl Filler<'_> {
 
 /// Which parts go in which parts' holes (see the module's notes).
 pub fn fill(req: &FillRequest) -> Result<Vec<Filled>> {
+    fill_watching(req, None)
+}
+
+/// `fill`, with frames of it working sent to `frames` (`FillFrame`): the same answer for the same request, as frames
+/// only read the state.
+pub fn fill_watching(req: &FillRequest, frames: Option<&mut dyn FnMut(&FillFrame)>) -> Result<Vec<Filled>> {
     let separation = req.distance + SLACK;
     let (items, ids) = content_items(req, separation)?;
     let mut order: Vec<usize> = (0..items.len()).collect();
@@ -306,6 +384,7 @@ pub fn fill(req: &FillRequest) -> Result<Vec<Filled>> {
         })
         .collect();
     let mut f = Filler {
+        watch: FillWatch { sink: frames, every: Duration::from_secs_f64(req.frame_ms.max(0.0) / 1000.0), last: None, host: 0, copy: 0 },
         req,
         items,
         ids,
@@ -326,6 +405,8 @@ pub fn fill(req: &FillRequest) -> Result<Vec<Filled>> {
         hosts.sort_by_key(|&i| OrderedFloat(biggest(i)));
         for h in hosts {
             while f.left[h] > f.ready[h].len() as u64 {
+                f.watch.host = h;
+                f.watch.copy = f.ready[h].len();
                 f.left[h] -= 1; // (this copy is the host: none of its own copies goes in its holes)
                 let contents = f.fill_part(h, 1);
                 f.left[h] += 1;
@@ -342,6 +423,8 @@ pub fn fill(req: &FillRequest) -> Result<Vec<Filled>> {
     }
     for h in hosts {
         while f.left[h] > 0 {
+            f.watch.host = h;
+            f.watch.copy = filled.iter().filter(|x: &&Filled| x.host == h).count();
             f.left[h] -= 1; // (this copy is the host: none of its own copies goes in its holes)
             let contents = f.fill_part(h, DEPTH);
             if contents.is_empty() {

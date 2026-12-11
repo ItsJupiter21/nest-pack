@@ -30,7 +30,7 @@ use sparrow::util::terminator::{BasicTerminator, Terminator};
 use std::time::Duration;
 
 pub mod fill;
-pub use fill::{FillRequest, Filled, fill};
+pub use fill::{FillFrame, FillRequest, Filled, fill, fill_watching};
 
 /// mm more than the distance between parts and the margin, for rounding positions to 0.001 mm (nest-pack's EXTRA × 2).
 pub const SLACK: f64 = 0.01;
@@ -568,5 +568,19 @@ pub fn solve_json_watch(request: &str, frame: &js_sys::Function) -> Result<Strin
 pub fn fill_json(request: &str) -> Result<String, wasm_bindgen::JsValue> {
     let req: FillRequest = serde_json::from_str(request).map_err(|e| wasm_bindgen::JsValue::from_str(&e.to_string()))?;
     let filled = fill(&req).map_err(|e| wasm_bindgen::JsValue::from_str(&format!("{e:#}")))?;
+    serde_json::to_string(&filled).map_err(|e| wasm_bindgen::JsValue::from_str(&e.to_string()))
+}
+
+/// `fill_json`, calling `frame` with each `FillFrame` as JSON while it works (watching it work).
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn fill_json_watch(request: &str, frame: &js_sys::Function) -> Result<String, wasm_bindgen::JsValue> {
+    let req: FillRequest = serde_json::from_str(request).map_err(|e| wasm_bindgen::JsValue::from_str(&e.to_string()))?;
+    let mut sink = |f: &FillFrame| {
+        if let Ok(text) = serde_json::to_string(f) {
+            let _ = frame.call1(&wasm_bindgen::JsValue::NULL, &wasm_bindgen::JsValue::from_str(&text));
+        }
+    };
+    let filled = fill_watching(&req, Some(&mut sink)).map_err(|e| wasm_bindgen::JsValue::from_str(&format!("{e:#}")))?;
     serde_json::to_string(&filled).map_err(|e| wasm_bindgen::JsValue::from_str(&e.to_string()))
 }

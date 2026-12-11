@@ -62,8 +62,9 @@ page always runs this version of nest-pack.
   gap, for tight fits such as laser cutting's), again until none does; a part filled so can then go in a bigger part's
   hole with what is in it, so parts nest as deep as their holes allow (`smallFirst: false`: the biggest parts first,
   and the holes of what went in filled after, 3 deep). Synthetic jobs with known answers: test/holes-cases.js,
-  `node bench/holes-cases.mjs`. A part with parts in its holes is then packed as one; the layout comes back with the contents placed with it, and is checked again. Only parts at quarter turns go
-  in or hold others (their angles stay right whichever way the host turns), and only parts whose box fits a hole are
+  `node bench/holes-cases.mjs`. A part with parts in its holes is then packed as one; the layout comes back with the contents placed with it, and is checked again. Only parts at quarter turns hold others,
+  and only those whose angles stay right whichever way the host turns go in (quarter turns, or angles of their own that
+  a quarter turn keeps, such as every 15°), and only parts whose box fits a hole are
   read in for it. On 160 robot plates: 15 parts in 8 parts' holes (a small gear in a big gear in a plate's ring), the
   fill about 3–5 s on one thread.
   `{ openHoles: true }` is the other way tried: holes opened to the outside by a 0.02 mm channel in the outline the
@@ -114,7 +115,10 @@ const run = startNesting(data, { onBest: ({ layout, sheets }) => show(layout), q
   `{ pass, sheet, stage, part, layout }`. `stage` is
   `place` (copies put where they fit), `push` (a copy pushed in while sparrow's separator moves the others aside),
   `gave up` (the push failed: that copy waits for a later sheet) or `press` (the last sheet pressed towards x = 0);
-  `part` is the id being pushed in. Parts overlap in a frame while they are moved apart, so frames are for showing
+  `part` is the id being pushed in. With parts in holes, the fill comes first when it is watched from the start (the job's
+  own passes are not watched meanwhile): stage `fill` (`part` went in a hole) or `full` (no room left for it), with
+  `host`, `copy` and `inside` (how many are in it so far), the layout being that host copy on the first sheet with what
+  is in its holes. Parts overlap in a frame while they are moved apart, so frames are for showing
   only: they are not checked, and never a layout for Onshape. The page's "Watch it work" uses it. Only the sparrow
   engine sends frames: where WebAssembly can't run, `canWatch()` is false and `onFrame` is left out (it packs as
   without it, on every worker). `canWatch()` tries on the page that calls it, so a page with a Content-Security-Policy

@@ -3,11 +3,11 @@
 // passes with other seeds and more effort follow, on the helper workers when there are any, and the best one is kept.
 import { partLoops, allowedAngles } from "./format.js";
 import { checkLayout, lastSheetUse } from "./check.js";
-import { initSync, solve_json, solve_json_watch, fill_json } from "./sparrow/glue.js";
+import { initSync, solve_json, solve_json_watch, fill_json, fill_json_watch } from "./sparrow/glue.js";
 import { WASM } from "./sparrow/wasm.js";
 import { QUIET } from "./packer.js";
 import { grow, holding } from "./shapes.js";
-import { applyFill, fillRequest, openHoles, planOf, roomyHoles, shrink, smallestSide } from "./holes.js";
+import { applyFill, fillFrame, fillRequest, openHoles, planOf, roomyHoles, shrink, smallestSide } from "./holes.js";
 
 /** mm: outlines are simplified this much, holding the part (at most twice this outside it), to read them in faster. */
 const HOLD = 0.1;
@@ -199,22 +199,25 @@ export async function pack(data, options = {}) {
   // With helpers, one works out the fill while the others pack the job as it is, so the first layout comes as soon as
   // without parts in holes; the filled job's passes then run as they would have (its tries numbered on from these).
   let plan, tries = 0, from = 0;
+  // Watching: the fill is shown while it works (each part going in, as a layout of the host with its holes' contents)
+  // when it is watched from the start; the job's own passes are not watched meanwhile.
+  const fillFrames = onFrame && (options.watching ? options.watching() : true) ? (f) => onFrame(fillFrame(data, f)) : null;
   if (options.run && options.helpers > 1) {
     let planned = false;
-    options.run("fill", data).then((p) => { plan = p; planned = true; });
+    options.run("fill", fillFrames ? { ...data, watch: true } : data, fillFrames || undefined).then((p) => { plan = p; planned = true; });
     const first = await packAll(data, {
       // (two passes at most at a time: the other helpers are free for the filled job the moment the fill is in)
       ...options, quietMs: Infinity, bound: () => best?.bound, quick: true, helpers: Math.min(2, options.helpers - 1),
       onBest: (b) => offer(b, b.layout, b.tooBig),
       shouldStop: () => planned || shouldStop(),
       // (a watched pass of this job may still be running once the filled job starts: its frames stop then)
-      ...(onFrame ? { onFrame: (f) => { if (!planned) onFrame(f); } } : {}),
+      ...(onFrame && !fillFrames ? { onFrame: (f) => { if (!planned) onFrame(f); } } : { onFrame: undefined }),
     });
     if (first.none || !planned) return first;     // (nothing fits, or stopped)
     tries = first.tries;
     from = first.sent;
   } else {
-    plan = holesPlan(data);
+    plan = holesPlan(data, fillFrames ? { onFrame: fillFrames } : {});
   }
   const progress = (p) => onProgress({ ...p, tries: p.tries + tries });
   if (!plan.length) {
@@ -235,9 +238,16 @@ export async function pack(data, options = {}) {
 }
 
 /** Which parts go in which parts' holes: the engine's fill, as a plan for applyFill ([] when none fit). */
-export function holesPlan(data, options) {
+export function holesPlan(data, options = {}) {
   if (!ready()) throw new Error("nest-pack: the sparrow engine can't run here");
-  return planOf(data, JSON.parse(fill_json(JSON.stringify(fillRequest(data, { poles: FILL_POLES, smallFirst: true, ...options })))));
+  // frames (engine-sparrow's FillFrame) to options.onFrame, or (a helper's task with watch: true) to the sink (`watch`)
+  const { onFrame, ...rest } = options;
+  const sink = onFrame || (data.watch ? frameSink : null);
+  const req = fillRequest(data, { poles: FILL_POLES, smallFirst: true, ...rest });
+  const text = sink
+    ? fill_json_watch(JSON.stringify({ ...req, frame_ms: FRAME_MS }), (t) => sink(JSON.parse(t)))
+    : fill_json(JSON.stringify(req));
+  return planOf(data, JSON.parse(text));
 }
 
 async function packAll(data, options = {}) {

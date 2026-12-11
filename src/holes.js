@@ -183,6 +183,9 @@ export function fillRequest(data, { seed = 1, samples, poles, smallFirst = false
     const b = boxOf(loops[i].outline), s = [Math.min(b.w, b.h), Math.max(b.w, b.h)];
     return rooms.some((r) => s[0] <= r[0] && s[1] <= r[1]);
   };
+  // (a part with angles of its own, such as every 15°, that a quarter turn of its host keeps on them: the host still
+  // turns freely)
+  const turnsWith = (p) => { const as = allowedAngles(p); return as.every((a) => as.some((b) => Math.abs(((a + 90) % 360) - b) < 1e-6)); };
   return {
     distance: D,
     seed,
@@ -196,7 +199,7 @@ export function fillRequest(data, { seed = 1, samples, poles, smallFirst = false
       copies: p.copies,
       angles: allowedAngles(p),
       flip: p.up === "any",
-      content: quarter(p) && fits(p, i),
+      content: (quarter(p) || turnsWith(p)) && fits(p, i),
     })),
   };
 }
@@ -208,6 +211,20 @@ export function planOf(data, filled) {
     ...(c.contents?.length ? { contents: of(c.contents) } : {}),
   }));
   return filled.map((f) => ({ host: data.parts[f.host].id, contents: of(f.contents) }));
+}
+
+/**
+ * A frame of the fill working (engine-sparrow's FillFrame) as a watched pass's frame: the host copy on the first sheet,
+ * at its margin, with what is in its holes so far. stage "fill" (`part` went in) or "full" (no room left for it).
+ */
+export function fillFrame(data, f) {
+  const plan = planOf(data, [{ host: f.host, contents: f.contents }]);
+  const m = data.settings.sheet?.margin ?? 0;
+  const layout = applyFill(data, plan).expand({ settings: data.settings, placements: [{ id: `${plan[0].host}#filled0`, copy: 0, sheet: 0, x: m, y: m, angle: 0 }] });
+  return {
+    pass: -1, sheet: 0, stage: f.stage === "in" ? "fill" : "full", part: f.part == null ? null : data.parts[f.part].id,
+    layout, host: plan[0].host, copy: f.copy, inside: layout.placements.length - 1,
+  };
 }
 
 /** A content's placement on the sheet: the host's placement after the content's own (in the host's frame). */
