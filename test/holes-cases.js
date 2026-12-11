@@ -3,7 +3,7 @@
 import { FORMAT } from "../src/format.js";
 
 const settings = { sheet: { width: 1000, height: 600, margin: 10 }, distance: 10, grain: "width" };
-const job = (parts) => ({ format: FORMAT, units: "mm", settings, parts });
+const job = (parts, distance = settings.distance) => ({ format: FORMAT, units: "mm", settings: { ...settings, distance }, parts });
 let checks = 100;
 const check = () => `${checks++},${checks++},${checks++}`;
 
@@ -72,4 +72,35 @@ export function mixed() {
   return { name: "mixed", data: job([holder, l, grain, disc]), ideal: { inHoles: 8, depth: 1, never: ["Grain bar"] } };
 }
 
-export const cases = () => [rings(), lightened(), tight(), mixed()];
+/**
+ * Laser cut, 0.5 mm apart: 200 mm plates with a 100 mm square hole, and 49 mm squares, 2 × 2 to a hole with 0.5 mm to
+ * spare across. Ideal: 4 squares in each plate's hole.
+ */
+export function laserGrid() {
+  const d = 0.5;
+  const plate = { id: "Laser plate", copies: 3, w: 200, h: 200, t: 3, up: "any", check: check(),
+    outline: rect(0, 0, 200, 200), holes: [rectHole(50, 50, 150, 150)] };
+  const square = { id: "Laser square", copies: 12, w: 49, h: 49, t: 3, up: "any", check: check(), outline: rect(0, 0, 49, 49) };
+  return { name: "laser-grid", data: job([plate, square], d), ideal: { inHoles: 12, depth: 1 } };
+}
+
+/**
+ * Laser cut, 0.5 mm apart: rings 8 mm wide, each in the next one's hole with 0.5 mm to spare besides the spacing, down
+ * to a core disc. Ideal: all but the biggest ring in a hole, nested all the way.
+ */
+export function laserRings() {
+  const d = 0.5;
+  const parts = [];
+  let r = 150;
+  let n = 0;
+  while (r - 8 - d - 0.5 >= 20) {
+    parts.push({ id: `Laser ring ${2 * r}`, copies: 1, w: 2 * r, h: 2 * r, t: 3, up: "any", check: check(),
+      outline: circle(r, r, r), holes: [circle(r, r, r - 8)] });
+    r = r - 8 - d - 0.5;
+    n++;
+  }
+  parts.push({ id: "Laser core", copies: 1, w: 2 * r, h: 2 * r, t: 3, up: "any", check: check(), outline: circle(r, r, r) });
+  return { name: "laser-rings", data: job(parts, d), ideal: { inHoles: n, depth: n } };
+}
+
+export const cases = () => [rings(), lightened(), tight(), mixed(), laserGrid(), laserRings()];

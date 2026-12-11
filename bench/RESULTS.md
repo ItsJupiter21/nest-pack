@@ -121,5 +121,15 @@ Synthetic parts-in-holes jobs (`node bench/holes-cases.mjs`, test/holes-cases.js
 | lightened (6 plates × 8 triangular cut-outs, 40 gussets) | 40/40 | 40/40 |
 | tight (squares with 0.25 mm to spare) | 4/4 | 4/4 |
 | mixed (no turning over, a grain part kept out) | 8/8 | 8/8 |
+| laser-grid (0.5 mm apart, 2 × 2 squares to a hole) | 12/12 | 12/12 |
+| laser-rings (0.5 mm apart, 14 rings) | 11/14, 3 deep | 14/14, 14 deep |
 
 Every plan passes the check at every host angle, turned over or not. Smallest holes first is the default since.
+
+Laser cut, 0.5 mm apart (2026-12-11): laser-grid (3 plates, 2 × 2 squares of 49 mm to a 100 mm hole) and laser-rings
+(14 rings 8 mm wide, 0.5 mm to spare). Before: 9/12 and 13/14. Two causes: the fill simplified the parts' outlines
+(sparrow's tolerance, 0.1 % of the area, can grow a part by more than 0.5 mm), and its search only refines clear
+spots, so a part never slides into a gap narrower than its samples hit. Now the outlines are kept, and when no clear
+spot is found a second try (100 samples) scores overlapping spots by how much they overlap: 12/12 and 14/14, 14 deep.
+On plates-160 that puts 16 parts in holes every seed (14, 14, 15 before), the fill 1.9 s native one thread (1.5 s
+before), 7.3 s in wasm on the Thinkpad (5.4 s).

@@ -21,7 +21,12 @@ use rand::rngs::Xoshiro256PlusPlus;
 use serde::{Deserialize, Serialize};
 use sparrow::config::DEFAULT_SPARROW_CONFIG;
 use sparrow::eval::lbf_evaluator::LBFEvaluator;
-use sparrow::eval::sample_eval::SampleEval;
+use sparrow::eval::sample_eval::{SampleEval, SampleEvaluator};
+use sparrow::quantify::{quantify_collision_poly_container, quantify_collision_poly_poly};
+use jagua_rs::collision_detection::hazards::BasicHazardEntity;
+use jagua_rs::collision_detection::hazards::collector::BasicHazardCollector;
+use jagua_rs::collision_detection::hazards::filter::NoFilter;
+use jagua_rs::geometry::geo_traits::TransformableFrom;
 use sparrow::sample::search::{SampleConfig, search_placement};
 use std::sync::Arc;
 
@@ -58,6 +63,29 @@ pub struct FillRequest {
     /// after, `DEPTH` deep).
     #[serde(default)]
     pub small_first: bool,
+    /// Simplify the parts' outlines (sparrow's own tolerance, a share of the area) before fitting them in holes: off by
+    /// default, as it can grow a part by more than a laser cutter's spacing.
+    #[serde(default)]
+    pub simplify: bool,
+    /// Coordinate descents from the best samples, for each part tried in a hole.
+    #[serde(default = "fill_descents")]
+    pub descents: usize,
+    /// When no clear spot is found, a second try that lets the search slide an overlapping part into a gap (on by
+    /// default).
+    #[serde(default = "yes")]
+    pub tight: bool,
+    /// Places tried in that second try.
+    #[serde(default = "tight_samples")]
+    pub tight_samples: usize,
+}
+fn tight_samples() -> usize {
+    100
+}
+fn yes() -> bool {
+    true
+}
+fn fill_descents() -> usize {
+    3
 }
 fn fill_samples() -> usize {
     400
@@ -110,7 +138,7 @@ fn content_items(req: &FillRequest, separation: f64) -> Result<(Vec<Arc<Item>>, 
     if let Some(limits) = req.poles {
         cde.item_surrogate_config.n_pole_limits = limits;
     }
-    let importer = Importer::new(cde, c.poly_simpl_tolerance, c.narrow_concavity_cutoff_ratio);
+    let importer = if req.simplify { Importer::new(cde, c.poly_simpl_tolerance, c.narrow_concavity_cutoff_ratio) } else { Importer::new(cde, None, None) };
     let inst = jagua_rs::probs::spp::io::import_instance(&importer, &ext)?;
     Ok((inst.items.iter().map(|(item, _)| item.clone()).collect(), ids))
 }
@@ -130,6 +158,52 @@ fn hole_container(hole: &[[f64; 2]], separation: f64) -> Option<Container> {
 fn area(loop_: &[[f64; 2]]) -> f64 {
     let n = loop_.len();
     (0..n).map(|i| loop_[i][0] * loop_[(i + 1) % n][1] - loop_[(i + 1) % n][0] * loop_[i][1]).sum::<f64>().abs() / 2.0
+}
+
+/// Left-bottom like sparrow's LBFEvaluator where a spot is clear, but a spot that overlaps scores by how much (sparrow's
+/// overlap measure, plus 1 for each thing it hits) instead of not at all: so the search's refinement can slide a part
+/// that overlaps into a gap narrower than its samples find. The second try, when the first finds no spot.
+struct TightEvaluator<'a> {
+    layout: &'a Layout,
+    item: &'a Item,
+    shape: SPolygon,
+    collector: BasicHazardCollector,
+    n: usize,
+}
+
+impl<'a> TightEvaluator<'a> {
+    fn new(layout: &'a Layout, item: &'a Item) -> Self {
+        Self { layout, item, shape: item.shape_cd().as_ref().clone(), collector: BasicHazardCollector::new(), n: 0 }
+    }
+}
+
+impl SampleEvaluator for TightEvaluator<'_> {
+    fn evaluate_sample(&mut self, dt: DTransformation, _upper_bound: Option<SampleEval>) -> SampleEval {
+        self.n += 1;
+        self.shape.transform_from(self.item.shape_cd(), &dt.into());
+        let cde = self.layout.cde();
+        self.collector.clear();
+        cde.collect_poly_collisions(&self.shape, &NoFilter, &mut self.collector);
+        if self.collector.is_empty() {
+            let poi = self.shape.poi().center;
+            let corner = self.shape.bbox().corners()[0];
+            return SampleEval::Clear { loss: 10.0 * (poi.0 + corner.0) + (poi.1 + corner.1) };
+        }
+        let mut loss = 0.0;
+        for (_, hazard) in self.collector.iter() {
+            loss += 1.0
+                + match hazard {
+                    BasicHazardEntity::PlacedItem { pk, .. } => quantify_collision_poly_poly(self.layout.placed_items()[*pk].shape(), &self.shape),
+                    BasicHazardEntity::Exterior => quantify_collision_poly_container(&self.shape, self.layout.container().outer_cd().bbox()),
+                    _ => 0.0,
+                };
+        }
+        SampleEval::Collision { loss }
+    }
+
+    fn n_evals(&self) -> usize {
+        self.n
+    }
 }
 
 struct Filler<'a> {
@@ -171,7 +245,11 @@ impl Filler<'_> {
                         dead[k] = true; // (at any angle: the box's sides only swap at quarter turns)
                         continue;
                     }
-                    let (best, _) = search_placement(&layout, item, None, LBFEvaluator::new(&layout, item), self.config, &mut self.rng);
+                    let (mut best, _) = search_placement(&layout, item, None, LBFEvaluator::new(&layout, item), self.config, &mut self.rng);
+                    if !matches!(best, Some((_, SampleEval::Clear { .. }))) && self.req.tight {
+                        let config = SampleConfig { n_container_samples: self.req.tight_samples, ..self.config };
+                        best = search_placement(&layout, item, None, TightEvaluator::new(&layout, item), config, &mut self.rng).0;
+                    }
                     match best {
                         Some((dt, SampleEval::Clear { .. })) => {
                             layout.place_item(item, dt);
@@ -237,7 +315,7 @@ pub fn fill(req: &FillRequest) -> Result<Vec<Filled>> {
         is_host: vec![false; req.parts.len()],
         ready: vec![Vec::new(); req.parts.len()],
         rng: Xoshiro256PlusPlus::seed_from_u64(req.seed),
-        config: SampleConfig { n_container_samples: req.samples, n_focussed_samples: 0, n_coord_descents: 3 },
+        config: SampleConfig { n_container_samples: req.samples, n_focussed_samples: 0, n_coord_descents: req.descents },
     };
     let mut hosts: Vec<usize> = (0..req.parts.len()).filter(|&i| !req.parts[i].holes.is_empty()).collect();
     hosts.sort_by_key(|&i| std::cmp::Reverse(OrderedFloat(area(&req.parts[i].outline))));
