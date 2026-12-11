@@ -116,7 +116,8 @@ const run = startNesting(data, { onBest: ({ layout, sheets }) => show(layout), q
   `place` (copies put where they fit), `push` (a copy pushed in while sparrow's separator moves the others aside),
   `gave up` (the push failed: that copy waits for a later sheet) or `press` (the last sheet pressed towards x = 0);
   `part` is the id being pushed in. With parts in holes, the fill comes first when it is watched from the start (the job's
-  own passes are not watched meanwhile): stage `fill` (`part` went in a hole) or `full` (no room left for it), with
+  own passes are not watched meanwhile): stage `fill` (`part` went in a hole) or `full` (that host copy is done: no room left; sent only when
+  something went in), with
   `host`, `copy` and `inside` (how many are in it so far), the layout being that host copy on the first sheet with what
   is in its holes. Parts overlap in a frame while they are moved apart, so frames are for showing
   only: they are not checked, and never a layout for Onshape. The page's "Watch it work" uses it. Only the sparrow
