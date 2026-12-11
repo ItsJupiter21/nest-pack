@@ -4,6 +4,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseExport } from "../src/index.js";
 import { holesPlan } from "../src/sparrow.js";
+import { applyFill } from "../src/holes.js";
 
 const args = process.argv.slice(2);
 const i = args.indexOf("--samples");
@@ -14,4 +15,4 @@ if (error) throw new Error(error);
 const t0 = performance.now();
 const plan = holesPlan(data, { samples });
 writeFileSync(out, JSON.stringify(plan));
-console.log(JSON.stringify({ hosts: plan.length, moved: plan.reduce((n, f) => n + f.contents.length, 0), seconds: +((performance.now() - t0) / 1000).toFixed(2) }));
+console.log(JSON.stringify({ hosts: plan.length, moved: applyFill(data, plan).moved, seconds: +((performance.now() - t0) / 1000).toFixed(2) }));

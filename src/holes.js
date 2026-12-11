@@ -115,33 +115,45 @@ function cut(outline, holes, width) {
 export function applyFill(data, plan) {
   const byId = new Map(data.parts.map((p) => [p.id, p]));
   const left = new Map(data.parts.map((p) => [p.id, p.copies]));
+  // contents can hold contents of their own (a part in a part in a hole): walked depth first
+  const walk = (contents, f) => { for (const c of contents) { f(c); walk(c.contents || [], f); } };
   for (const f of plan) {
     left.set(f.host, left.get(f.host) - 1);
-    for (const c of f.contents) left.set(c.id, left.get(c.id) - 1);
+    walk(f.contents, (c) => left.set(c.id, left.get(c.id) - 1));
   }
   const parts = data.parts.filter((p) => left.get(p.id) > 0).map((p) => ({ ...p, copies: left.get(p.id) }));
   plan.forEach((f, i) => {
     const host = byId.get(f.host);
-    const flip = host.up === "any" && f.contents.every((c) => byId.get(c.id).up === "any");
+    let flip = host.up === "any";
+    walk(f.contents, (c) => { if (byId.get(c.id).up !== "any") flip = false; });
     parts.push({ ...host, id: `${host.id}#filled${i}`, copies: 1, up: flip ? "any" : "fixed", angles: allowedAngles(host) });
   });
   const expand = (layout) => {
     const copies = new Map();
     const next = (id) => { const c = copies.get(id) || 0; copies.set(id, c + 1); return c; };
     const placements = [];
+    // each content where it lies on the sheet: its host's place there after its own in the host's frame
+    const put = (hostPl, host, contents) => {
+      for (const c of contents) {
+        const part = byId.get(c.id);
+        const pl = { ...compose(hostPl, host, { ...c, w: part.w }), id: part.id, copy: next(part.id), check: part.check };
+        placements.push(pl);
+        put(pl, part, c.contents || []);
+      }
+    };
     for (const pl of layout.placements) {
       const m = /^(.*)#filled(\d+)$/.exec(pl.id);
       if (!m) { placements.push({ ...pl, copy: next(pl.id) }); continue; }
       const host = byId.get(m[1]);
-      placements.push({ ...pl, id: host.id, copy: next(host.id), check: host.check });
-      for (const c of plan[Number(m[2])].contents) {
-        const part = byId.get(c.id);
-        placements.push({ ...compose(pl, host, { ...c, w: part.w }), id: part.id, copy: next(part.id), check: part.check });
-      }
+      const at = { ...pl, id: host.id, copy: next(host.id), check: host.check };
+      placements.push(at);
+      put(at, host, plan[Number(m[2])].contents);
     }
     return { ...layout, placements };
   };
-  return { data: { ...data, parts }, expand, moved: plan.reduce((n, f) => n + f.contents.length, 0) };
+  let moved = 0;
+  for (const f of plan) walk(f.contents, () => moved++);
+  return { data: { ...data, parts }, expand, moved };
 }
 
 /** The engine's fill request (engine-sparrow's FillRequest) for an export. */
@@ -177,10 +189,11 @@ export function fillRequest(data, { seed = 1, samples, poles } = {}) {
 
 /** The engine's answer to fillRequest as a plan (fillPlan's form). */
 export function planOf(data, filled) {
-  return filled.map((f) => ({
-    host: data.parts[f.host].id,
-    contents: f.contents.map((c) => ({ id: data.parts[c.part].id, angle: c.angle, flip: c.flip, x: c.x, y: c.y })),
+  const of = (contents = []) => contents.map((c) => ({
+    id: data.parts[c.part].id, angle: c.angle, flip: c.flip, x: c.x, y: c.y,
+    ...(c.contents?.length ? { contents: of(c.contents) } : {}),
   }));
+  return filled.map((f) => ({ host: data.parts[f.host].id, contents: of(f.contents) }));
 }
 
 /** A content's placement on the sheet: the host's placement after the content's own (in the host's frame). */

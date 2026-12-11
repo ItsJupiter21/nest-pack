@@ -56,10 +56,12 @@ page always runs this version of nest-pack.
 - **Parts in holes** (sparrow engine; `startNesting`'s `partsInHoles`, the engine's `pack(data, { fillHoles: true })`): before
   packing, the holes a part could go in are filled (`holesPlan`, the engine's `fill`): each big part's holes, the
   biggest first, are containers of their own (shrunk by half the distance), and the biggest part that finds a clear
-  spot goes in (sparrow's placement search), again until none does. A part with parts in its holes is then packed as
+  spot goes in (sparrow's placement search), again until none does; the holes of what went in are filled the same way
+  (a part in a part in a hole, 3 deep at most). A part with parts in its holes is then packed as
   one; the layout comes back with the contents placed with it, and is checked again. Only parts at quarter turns go
   in or hold others (their angles stay right whichever way the host turns), and only parts whose box fits a hole are
-  read in for it. On 160 robot plates: 13 parts in 7 parts' holes, the fill about 3 s on one thread.
+  read in for it. On 160 robot plates: 15 parts in 8 parts' holes (a small gear in a big gear in a plate's ring), the
+  fill about 3–5 s on one thread.
   `{ openHoles: true }` is the other way tried: holes opened to the outside by a 0.02 mm channel in the outline the
   packer sees (grown here, the engine's narrow notches kept), so sparrow fills them while it packs; slower, and
   less packed (bench/RESULTS.md).

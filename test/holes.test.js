@@ -16,6 +16,12 @@ const frame = (extra = {}) => ({
   ...extra,
 });
 const job = () => parsed(exportOf([frame(), lPart({ copies: 2 }), rationalDisc({ copies: 3 })]));
+/** A 150 mm square ring with a 110 mm square hole: goes in the frame's hole, and a disc goes in its own. */
+const ring = () => ({
+  id: "Ring", copies: 1, w: 150, h: 150, t: 6, up: "any", check: "24,25,26",
+  outline: [0, 0, 0, 150, 0, 0, 150, 150, 0, 0, 150, 0],
+  holes: [[20, 20, 0, 20, 130, 0, 130, 130, 0, 130, 20, 0]],
+});
 
 /** How many placed parts lie in another's hole (a point of theirs inside one of its holes). */
 function inHoles(data, layout) {
@@ -48,6 +54,28 @@ test("fill: small parts go in the frame's hole, and stay right however the frame
       assert.deepEqual(check.problems, [], `frame at ${angle}°${flip ? ", turned over" : ""}`);
       assert.deepEqual(check.missing, []);
       assert.equal(inHoles(big, layout), plan[0].contents.length);
+    }
+  }
+});
+
+test("fill: a part in a part in a hole (the ring in the frame, a disc in the ring), right however the frame lies", () => {
+  const data = parsed(exportOf([frame(), ring(), rationalDisc({ copies: 2 })]));
+  const plan = sparrow.holesPlan(data);
+  assert.equal(plan.length, 1);
+  const inRing = plan[0].contents.find((c) => c.id === "Ring");
+  assert.ok(inRing, "the ring is in the frame's hole");
+  assert.ok(inRing.contents?.some((c) => c.id === "Disc"), "a disc is in the ring's hole");
+  const filled = applyFill(data, plan);
+  const big = { ...data, settings: { ...data.settings, sheet: { width: 5000, height: 5000, margin: 0 } } };
+  for (const angle of [0, 90, 180, 270]) {
+    for (const flip of [false, true]) {
+      const placements = filled.data.parts.flatMap((p, i) =>
+        Array.from({ length: p.copies }, (_, c) => ({ id: p.id, copy: c, sheet: 0, x: 600 * i + 400 * c + 400, y: 2500, angle, check: p.check, ...(flip && p.up === "any" ? { flip: true } : {}) })));
+      const layout = filled.expand({ settings: big.settings, placements });
+      const check = checkLayout(big, layout);
+      assert.deepEqual(check.problems, [], `frame at ${angle}°${flip ? ", turned over" : ""}`);
+      assert.deepEqual(check.missing, []);
+      assert.equal(inHoles(big, layout), filled.moved);
     }
   }
 });
