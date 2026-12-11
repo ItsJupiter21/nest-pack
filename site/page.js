@@ -278,10 +278,9 @@ async function loadDemo() {
   start();
 }
 $("nestdemo").addEventListener("click", loadDemo);
-// Watch it work, opened or closed: frames from the next pass on, or none; "Layout" names the best so far while open.
+// Watch it work, opened or closed: frames from the next pass on, or none.
 function watchToggled() {
   const open = $("nestlive").open;
-  $("nestbestlabel").hidden = !open;
   if (nesting) nesting.watch(open);
   if (!open) { liveQueue = []; latest = null; playingPass = -1; }
 }
