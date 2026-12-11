@@ -82,6 +82,10 @@ pub struct Request {
     /// Frames for watching it work (`solve_watching`), at most one per this many ms (but every push given up).
     #[serde(default = "frame_ms")]
     pub frame_ms: f64,
+    /// Keep the outlines' narrow notches (no shape simplifying or closing of narrow concavities when they are read
+    /// in): for outlines with holes opened to the outside by a channel, which those would close.
+    #[serde(default)]
+    pub keep_notches: bool,
 }
 fn frame_ms() -> f64 {
     40.0
@@ -257,7 +261,11 @@ fn instance(req: &Request, copies: &[u64], height: f64) -> Result<SPInstance> {
         cde.item_surrogate_config.n_pole_limits = limits;
     }
     let c = &DEFAULT_SPARROW_CONFIG;
-    let importer = Importer::new(cde, c.poly_simpl_tolerance, c.narrow_concavity_cutoff_ratio);
+    let importer = if req.keep_notches {
+        Importer::new(cde, None, None)
+    } else {
+        Importer::new(cde, c.poly_simpl_tolerance, c.narrow_concavity_cutoff_ratio)
+    };
     jagua_rs::probs::spp::io::import_instance(&importer, &ext)
 }
 
@@ -278,7 +286,7 @@ thread_local! {
 fn cached_instance(req: &Request, copies: &[u64], height: f64) -> Result<SPInstance> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    serde_json::to_string(&(&req.parts.iter().map(|p| (&p.outline, &p.angles, p.flip, p.copies)).collect::<Vec<_>>(), req.distance, height, req.poles))?
+    serde_json::to_string(&(&req.parts.iter().map(|p| (&p.outline, &p.angles, p.flip, p.copies)).collect::<Vec<_>>(), req.distance, height, req.poles, req.keep_notches))?
         .hash(&mut h);
     let key = h.finish();
     if let Some(hit) = PARTS.with(|c| c.borrow().iter().find(|(k, _)| *k == key).map(|(_, i)| i.clone())) {

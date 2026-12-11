@@ -10,7 +10,7 @@ const toClipper = (points) => points.map((p) => ({ X: Math.round(p.x * SCALE), Y
 const fromClipper = (path) => path.map((p) => ({ x: p.X / SCALE, y: p.Y / SCALE }));
 
 // Douglas-Peucker on a closed loop: every point of the outline stays within `tol` of the simplified loop.
-function simplify(points, tol) {
+export function simplify(points, tol) {
   const loop = points.concat([points[0]]);
   const keep = new Set([0, loop.length - 1]);
   const split = (from, to) => {

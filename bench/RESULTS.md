@@ -78,3 +78,21 @@ not buildable in fsrun.
 | plates-100 | 100 | thinkpad | 11 | sparrow | 8.6 s | – | 6, 68% | 6, 71% | 6, 71% |
 | plates-160 | 160 | thinkpad | 11 | sparrow | 12.2 s | – | – | 9, 70% | 9, 70% |
 
+
+## Parts in holes (2026-12-11, branch part-in-hole)
+
+`node bench/run-mt.mjs <plates-160> sparrow --holes none|open|fill --workers 15 --seconds 60 --seed 1..3` on wst (15
+workers). `--holes open`: holes a part could go in get a 0.02 mm channel to the outside in the outline the packer sees
+(outlines grown here, engine distance 0, `keep_notches`). `--holes fill`: holes filled first (`bench/fill-plan.mjs`,
+greedy, one thread), each filled part packed as one. Every layout below passes `checkLayout` on the original export.
+
+On plates-160: 150 holes a part could go in (in 37 parts), 0.53 sheets of hole area after the distance; 127 copies
+fit some hole by their box.
+
+| holes | sheets | last sheet used (seeds 1, 2, 3) | efficiency (mean) | parts in holes | first layout | passes in 60 s |
+|---|---|---|---|---|---|---|
+| none | 9, 9, 9 | 47%, 29%, 39% (mean 38%) | 71.1% | 0 | 6.5–6.8 s | 29–33 |
+| open | 9, 9, 9 | 14%, 26%, 21% (mean 20%) | 72.7% | 9–12 | 16.8–17.5 s | 9–17 |
+| fill | 9, 9, 9 | 11%, 13%, 12% (mean 12%) | 73.4% | 13 | 4.8–5.0 s, after the plan | 41 |
+
+The fill plan (13 parts in 6 parts' holes) took 1030 s on wst, one thread.

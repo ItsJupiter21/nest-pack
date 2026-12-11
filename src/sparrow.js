@@ -6,12 +6,15 @@ import { checkLayout, lastSheetUse } from "./check.js";
 import { initSync, solve_json, solve_json_watch } from "./sparrow/glue.js";
 import { WASM } from "./sparrow/wasm.js";
 import { QUIET } from "./packer.js";
-import { holding } from "./shapes.js";
+import { grow, holding } from "./shapes.js";
+import { openHoles, roomyHoles, shrink, smallestSide } from "./holes.js";
 
 /** mm: outlines are simplified this much, holding the part (at most twice this outside it), to read them in faster. */
 const HOLD = 0.1;
 /** The parts' fail-fast poles (jagua-rs's n_pole_limits): fewer than sparrow's default, to read them in faster. */
 const POLES = [[24, 0], [10, 0.8], [6, 0.9]];
+/** mm: an opened hole's channel, cut after growing (only the packer sees it: the part is cut whole). */
+const OPEN_WIDTH = 0.02;
 
 let loaded = null;
 
@@ -50,18 +53,33 @@ export function passOptions(pass) {
 }
 
 /** The engine's request for an export: parts by index, outlines that hold them. */
-export function request(data, { seed = 1, pass = 0, seconds = 300 } = {}) {
+export function request(data, { seed = 1, pass = 0, seconds = 300, open = false } = {}) {
   const { step, ...options } = passOptions(pass);
+  // (open: holes a part could go in are opened to the outside by a hair-thin channel, so the packer can use them.
+  // Outlines are grown here by half the distance, the holes shrunk by as much, and the channel cut after that: a channel
+  // the engine had to grow would be at least the distance wide, and a neighbour's corner could reach in at its mouth.
+  // The engine then gets distance 0 and the margin less half the distance.)
+  const D = data.settings.distance;
+  const side = open ? smallestSide(data) : 0;
+  const outline = (p) => {
+    const L = partLoops(p, "coarse");
+    const held = holding(L.outline, HOLD);
+    if (!open) return held;
+    const grown = grow(held, D / 2);
+    const holes = roomyHoles(L.holes, D, side).flatMap((h) => shrink(h, D / 2));
+    return openHoles(grown, holes, OPEN_WIDTH) ?? grown;
+  };
   return {
-    sheet: data.settings.sheet,
-    distance: data.settings.distance,
+    sheet: open ? { ...data.settings.sheet, margin: data.settings.sheet.margin - D / 2 } : data.settings.sheet,
+    distance: open ? 0 : D,
     seconds,
     seed,
     workers: 1,
     poles: POLES,
+    ...(open ? { keep_notches: true } : {}),
     ...options,
     parts: data.parts.map((p) => ({
-      outline: holding(partLoops(p, "coarse").outline, HOLD).map((q) => [q.x, q.y]),
+      outline: outline(p).map((q) => [q.x, q.y]),
       w: p.w,
       copies: p.copies,
       angles: anglesFor(p, step),
@@ -135,7 +153,7 @@ export async function pack(data, options = {}) {
   const inFlight = Math.max(1, options.helpers || 0);
   const total = data.parts.reduce((n, p) => n + p.copies, 0);
   if (!total) return { best: null, tries: 0, tooBig: [], none: true };
-  const req = request(data);
+  const req = request(data, { open: !!options.openHoles });
   const turns = new Map();     // step -> the parts' angles at that step
   const partsAt = (step) => {
     if (!step) return req.parts;
