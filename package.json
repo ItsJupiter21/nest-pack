@@ -1,6 +1,6 @@
 {
   "name": "nest-pack",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Packs flat parts from Onshape's Sheet layout export (nest-layout 3) onto sheets, in web workers, and checks the layouts.",
   "license": "MIT",
   "type": "module",
