@@ -29,6 +29,9 @@ use sparrow::util::listener::{ReportType, SolutionListener};
 use sparrow::util::terminator::{BasicTerminator, Terminator};
 use std::time::Duration;
 
+pub mod fill;
+pub use fill::{FillRequest, Filled, fill};
+
 /// mm more than the distance between parts and the margin, for rounding positions to 0.001 mm (nest-pack's EXTRA × 2).
 pub const SLACK: f64 = 0.01;
 
@@ -185,12 +188,12 @@ impl SolutionListener for Seen<'_, '_, '_> {
 }
 
 /// A placed copy from jagua-rs: its part, mirror across the x axis, turn (degrees), move, in strip coordinates.
-struct Placed {
-    part: usize,
-    reflected: bool,
-    rotation: f64,
-    tx: f64,
-    ty: f64,
+pub(crate) struct Placed {
+    pub(crate) part: usize,
+    pub(crate) reflected: bool,
+    pub(crate) rotation: f64,
+    pub(crate) tx: f64,
+    pub(crate) ty: f64,
 }
 
 fn transform(p: &Placed, x: f64, y: f64) -> (f64, f64) {
@@ -215,7 +218,7 @@ fn snap(angle: f64, allowed: &[f64]) -> f64 {
 
 /// jagua-rs's placement → nest-pack's: unmirrored (R, T) is angle R at T; mirrored, since x → w − x is a turn by 180°
 /// of the y-mirror moved by w, it is angle R + 180 at T + Rot(R)·(w, 0). `inset` moves strip coordinates onto the sheet.
-fn to_layout(p: &Placed, part: &Part, sheet: usize, inset: f64) -> Placement {
+pub(crate) fn to_layout(p: &Placed, part: &Part, sheet: usize, inset: f64) -> Placement {
     let (angle, x, y) = if p.reflected {
         let (s, c) = p.rotation.to_radians().sin_cos();
         (p.rotation + 180.0, p.tx + c * part.w, p.ty + s * part.w)
@@ -518,4 +521,13 @@ pub fn solve_json_watch(request: &str, frame: &js_sys::Function) -> Result<Strin
     };
     let answer = solve_watching(&req, Some(&mut sink)).map_err(|e| wasm_bindgen::JsValue::from_str(&format!("{e:#}")))?;
     serde_json::to_string(&answer).map_err(|e| wasm_bindgen::JsValue::from_str(&e.to_string()))
+}
+
+/// `fill` for JavaScript: a `FillRequest` as JSON in, the `Filled` list as JSON out.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn fill_json(request: &str) -> Result<String, wasm_bindgen::JsValue> {
+    let req: FillRequest = serde_json::from_str(request).map_err(|e| wasm_bindgen::JsValue::from_str(&e.to_string()))?;
+    let filled = fill(&req).map_err(|e| wasm_bindgen::JsValue::from_str(&format!("{e:#}")))?;
+    serde_json::to_string(&filled).map_err(|e| wasm_bindgen::JsValue::from_str(&e.to_string()))
 }

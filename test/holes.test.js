@@ -1,0 +1,65 @@
+// Parts in other parts' holes: the engine's fill puts small parts in a frame's hole, and the layout comes back right
+// whichever way the frame is turned or turned over; packing with fillHoles or openHoles passes the check, every copy
+// placed, some of them in the hole.
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as sparrow from "../src/sparrow.js";
+import { applyFill } from "../src/holes.js";
+import { checkLayout } from "../src/check.js";
+import { exportOf, lPart, parsed, rationalDisc } from "./helpers.js";
+
+/** A 300 mm square frame with a 200 mm square hole: room for a few small parts. */
+const frame = (extra = {}) => ({
+  id: "Frame", copies: 1, w: 300, h: 300, t: 6, up: "any", check: "21,22,23",
+  outline: [0, 0, 0, 300, 0, 0, 300, 300, 0, 0, 300, 0],
+  holes: [[50, 50, 0, 50, 250, 0, 250, 250, 0, 250, 50, 0]],
+  ...extra,
+});
+const job = () => parsed(exportOf([frame(), lPart({ copies: 2 }), rationalDisc({ copies: 3 })]));
+
+/** How many placed parts lie in another's hole (a point of theirs inside one of its holes). */
+function inHoles(data, layout) {
+  const { placed } = checkLayout(data, layout);
+  const inside = (pt, q) => {
+    let w = false;
+    for (let i = 0, j = q.length - 1; i < q.length; j = i++) {
+      const a = q[i], c = q[j];
+      if ((a.y > pt.y) !== (c.y > pt.y) && pt.x < ((c.x - a.x) * (pt.y - a.y)) / (c.y - a.y) + a.x) w = !w;
+    }
+    return w;
+  };
+  return placed.filter((p) => placed.some((o) => o !== p && o.sheet === p.sheet && o.holes.some((h) => inside(p.outline[0], h)))).length;
+}
+
+test("fill: small parts go in the frame's hole, and stay right however the frame lies", () => {
+  const data = job();
+  const plan = sparrow.holesPlan(data);
+  assert.equal(plan.length, 1);
+  assert.equal(plan[0].host, "Frame");
+  assert.ok(plan[0].contents.length >= 2, `${plan[0].contents.length} parts in the hole`);
+  const filled = applyFill(data, plan);
+  const big = { ...data, settings: { ...data.settings, sheet: { width: 5000, height: 5000, margin: 0 } } };
+  for (const angle of [0, 90, 180, 270]) {
+    for (const flip of [false, true]) {
+      const placements = filled.data.parts.flatMap((p, i) =>
+        Array.from({ length: p.copies }, (_, c) => ({ id: p.id, copy: c, sheet: 0, x: 600 * i + 400 * c + 400, y: 2500, angle, check: p.check, ...(flip && p.up === "any" ? { flip: true } : {}) })));
+      const layout = filled.expand({ settings: big.settings, placements });
+      const check = checkLayout(big, layout);
+      assert.deepEqual(check.problems, [], `frame at ${angle}°${flip ? ", turned over" : ""}`);
+      assert.deepEqual(check.missing, []);
+      assert.equal(inHoles(big, layout), plan[0].contents.length);
+    }
+  }
+});
+
+for (const how of ["fillHoles", "openHoles"]) {
+  test(`sparrow with ${how}: every layout passes the check, every copy placed, some in the hole`, async () => {
+    const data = job();
+    const bests = [];
+    const result = await sparrow.pack(data, { maxTries: 2, seed: 1, [how]: true, onBest: (b) => bests.push(b) });
+    assert.ok(result.best, "a layout");
+    for (const b of bests) assert.deepEqual(checkLayout(data, b.layout).problems, []);
+    assert.deepEqual(checkLayout(data, result.best.layout).missing, []);
+    assert.ok(inHoles(data, result.best.layout) >= 1, "a part in the frame's hole");
+  });
+}

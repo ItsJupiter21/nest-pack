@@ -52,7 +52,17 @@ page always runs this version of nest-pack.
   (another last sheet) and push harder (fewer sheets), on the helper workers, and the best is kept: fewest sheets, then
   the least of the last sheet's width. Outlines are the 0.1 mm packing polygons, simplified within 0.1 mm while still
   holding the part; jagua-rs grows each by half the distance (plus 5 µm). Parts are read in once per worker, so later
-  passes are quick (on 160 robot plates: about 6 s to read them in, 0.3 s for a quick pass). Holes are not used yet.
+  passes are quick (on 160 robot plates: about 6 s to read them in, 0.3 s for a quick pass).
+- **Parts in holes** (sparrow engine, trial on branch `part-in-hole`; `pack(data, { fillHoles: true })`): before
+  packing, the holes a part could go in are filled (`holesPlan`, the engine's `fill`): each big part's holes, the
+  biggest first, are containers of their own (shrunk by half the distance), and the biggest part that finds a clear
+  spot goes in (sparrow's placement search), again until none does. A part with parts in its holes is then packed as
+  one; the layout comes back with the contents placed with it, and is checked again. Only parts at quarter turns go
+  in or hold others (their angles stay right whichever way the host turns), and only parts whose box fits a hole are
+  read in for it. On 160 robot plates: 13 parts in 7 parts' holes, the fill about 3 s on one thread.
+  `{ openHoles: true }` is the other way tried: holes opened to the outside by a 0.02 mm channel in the outline the
+  packer sees (grown here, the engine's narrow notches kept), so sparrow fills them while it packs; slower, and
+  less packed (bench/RESULTS.md).
   `engine-sparrow/build-wasm.sh` rebuilds `src/sparrow/` (Rust, wasm32-unknown-unknown, wasm-bindgen-cli 0.2.130).
 - **SVGnest fallback, coarse to fine**: the search runs at 2 mm, where a no-fit polygon is about 8 times quicker than at 0.1 mm (on a
   robot's plates: 82 against 626 ms) for the same layouts. When it stops by itself, its best order is placed once more
@@ -63,7 +73,7 @@ page always runs this version of nest-pack.
 - **SVGnest fallback, packing** (`packer.js`): each part grows by half the distance plus 5 µm (Clipper offset, mitred), then SVGnest
   packs. A part with `up: "any"` may be turned over: it is mirrored (x → w − x) before turning, and the layout says
   `"flip": true`. Only the part's `angles` are used when it has them (grain), else 0, 90, 180 and 270 degrees.
-  Holes are not used for packing (no parts inside other parts' holes yet).
+  Holes are not used for packing (no parts inside other parts' holes).
 - **Checking** (`check.js`): `checkLayout(data, layout)` measures margins and gaps exactly on arcs and on the dense
   polygons, and checks grain angles, turning over (`up`), copies, each placement's `check` (it must be the part's,
   unchanged), the `settings` echo, and that the text fits Sheet layout's "Layout" (100000 characters). The packer only

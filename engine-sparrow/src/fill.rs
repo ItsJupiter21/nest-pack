@@ -1,0 +1,191 @@
+//! Parts in other parts' holes, filled before packing: for each big part (the biggest first), each of its holes (the
+//! biggest first) is a container of its own, and the biggest copy that finds a clear spot in it goes in (sparrow's
+//! placement search: samples over the hole, then coordinate descent towards its left and bottom), again and again
+//! until none does. A part with parts in its holes is then packed as one. Each copy of a host is filled on its own.
+//!
+//! Frames as in the rest of the engine: outlines and holes in each part's own frame, the contents' placements in the
+//! host's frame, in nest-pack's layout rule (`to_layout`).
+
+use crate::{Placed, Placement, SLACK, to_layout};
+use anyhow::{Context, Result};
+use jagua_rs::entities::{Container, Item, Layout};
+use jagua_rs::geometry::primitives::{Point, SPolygon};
+use jagua_rs::geometry::shape_modification::{ShapeModifyConfig, ShapeModifyMode};
+use jagua_rs::geometry::{DTransformation, OriginalShape};
+use jagua_rs::io::export::export_layout_snapshot;
+use jagua_rs::io::import::Importer;
+use jagua_rs::probs::spp::io::ext_repr::ExtSPInstance;
+use ordered_float::OrderedFloat;
+use rand::SeedableRng;
+use rand::rngs::Xoshiro256PlusPlus;
+use serde::{Deserialize, Serialize};
+use sparrow::config::DEFAULT_SPARROW_CONFIG;
+use sparrow::eval::lbf_evaluator::LBFEvaluator;
+use sparrow::eval::sample_eval::SampleEval;
+use sparrow::sample::search::{SampleConfig, search_placement};
+use std::sync::Arc;
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct FillPart {
+    /// A polygon holding the part, in its own frame.
+    pub outline: Vec<[f64; 2]>,
+    /// Holes parts may go in, each a polygon inside the hole (only those of parts that may hold others).
+    #[serde(default)]
+    pub holes: Vec<Vec<[f64; 2]>>,
+    pub w: f64,
+    pub copies: u64,
+    pub angles: Vec<f64>,
+    pub flip: bool,
+    /// May it go in another part's hole?
+    #[serde(default)]
+    pub content: bool,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct FillRequest {
+    pub distance: f64,
+    pub parts: Vec<FillPart>,
+    #[serde(default)]
+    pub seed: u64,
+    /// Places tried in a hole for each part that might go in.
+    #[serde(default = "fill_samples")]
+    pub samples: usize,
+    /// The parts' fail-fast poles, as `Request::poles` (fewer read in faster).
+    #[serde(default)]
+    pub poles: Option<[(usize, f32); 3]>,
+}
+fn fill_samples() -> usize {
+    400
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct Filled {
+    /// The host part (index) of this filled copy.
+    pub host: usize,
+    /// What is in its holes, in its frame (`sheet` is 0).
+    pub contents: Vec<Placement>,
+}
+
+/// The parts that may go in holes, as jagua-rs items: grown by half the separation, at their angles, turned over if
+/// they may be. Index i is part `ids[i]`.
+fn content_items(req: &FillRequest, separation: f64) -> Result<(Vec<Arc<Item>>, Vec<usize>)> {
+    let ids: Vec<usize> = (0..req.parts.len()).filter(|&i| req.parts[i].content).collect();
+    if ids.is_empty() {
+        return Ok((Vec::new(), ids));
+    }
+    let items: Vec<serde_json::Value> = ids
+        .iter()
+        .map(|&i| {
+            let p = &req.parts[i];
+            let mut orientation = serde_json::json!({ "rotation": { "mode": "discrete", "angles": p.angles } });
+            if p.flip {
+                orientation["reflection_axes"] = serde_json::json!([90.0]);
+            }
+            serde_json::json!({ "id": i, "demand": 1, "orientation": orientation, "shape": { "type": "simple_polygon", "data": p.outline } })
+        })
+        .collect();
+    let ext: ExtSPInstance = serde_json::from_value(serde_json::json!({
+        "name": "holes", "min_item_separation": separation, "items": items, "strip_height": 100000.0,
+    }))
+    .context("building the parts for the holes")?;
+    let c = &DEFAULT_SPARROW_CONFIG;
+    let mut cde = c.cde_config;
+    if let Some(limits) = req.poles {
+        cde.item_surrogate_config.n_pole_limits = limits;
+    }
+    let importer = Importer::new(cde, c.poly_simpl_tolerance, c.narrow_concavity_cutoff_ratio);
+    let inst = jagua_rs::probs::spp::io::import_instance(&importer, &ext)?;
+    Ok((inst.items.iter().map(|(item, _)| item.clone()).collect(), ids))
+}
+
+/// A hole as a container, shrunk by half the separation; None when nothing is left of it.
+fn hole_container(hole: &[[f64; 2]], separation: f64) -> Option<Container> {
+    let poly = SPolygon::new(hole.iter().map(|p| Point(p[0] as f32, p[1] as f32)).collect()).ok()?;
+    let shape = OriginalShape {
+        shape: poly,
+        pre_transform: DTransformation::empty(),
+        modify_mode: ShapeModifyMode::Deflate,
+        modify_config: ShapeModifyConfig { offset: Some((separation / 2.0) as f32), simplify_tolerance: None, narrow_concavity_cutoff: None },
+    };
+    Container::new(shape, vec![], DEFAULT_SPARROW_CONFIG.cde_config).ok()
+}
+
+fn area(loop_: &[[f64; 2]]) -> f64 {
+    let n = loop_.len();
+    (0..n).map(|i| loop_[i][0] * loop_[(i + 1) % n][1] - loop_[(i + 1) % n][0] * loop_[i][1]).sum::<f64>().abs() / 2.0
+}
+
+/// Which parts go in which parts' holes (see the module's notes).
+pub fn fill(req: &FillRequest) -> Result<Vec<Filled>> {
+    let separation = req.distance + SLACK;
+    let (items, ids) = content_items(req, separation)?;
+    let mut left: Vec<u64> = req.parts.iter().map(|p| p.copies).collect();
+    let mut rng = Xoshiro256PlusPlus::seed_from_u64(req.seed);
+    let config = SampleConfig { n_container_samples: req.samples, n_focussed_samples: 0, n_coord_descents: 3 };
+    // contents biggest first
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by_key(|&k| std::cmp::Reverse(OrderedFloat(items[k].shape_cd().area())));
+    let mut hosts: Vec<usize> = (0..req.parts.len()).filter(|&i| !req.parts[i].holes.is_empty()).collect();
+    hosts.sort_by_key(|&i| std::cmp::Reverse(OrderedFloat(area(&req.parts[i].outline))));
+    // the holes as containers, once per host (each copy starts from empty ones)
+    let mut filled = Vec::new();
+    let mut is_host = vec![false; req.parts.len()];
+    for &h in &hosts {
+        let mut containers: Vec<Container> = req.parts[h].holes.iter().filter_map(|hole| hole_container(hole, separation)).collect();
+        containers.sort_by_key(|c| std::cmp::Reverse(OrderedFloat(c.outer_cd().area())));
+        while left[h] > 0 {
+            let mut contents = Vec::new();
+            for container in &containers {
+                let bbox = container.outer_cd().bbox();
+                let mut room = container.outer_cd().area();
+                let mut layout = Layout::new(container.clone());
+                let mut dead = vec![false; items.len()];
+                'more: loop {
+                    for &k in &order {
+                        let part = ids[k];
+                        let item = &items[k];
+                        if dead[k] || part == h || is_host[part] || left[part] == 0 || item.shape_cd().area() > room {
+                            continue;
+                        }
+                        let ib = item.shape_cd().bbox();
+                        let (a, b) = (ib.width().min(ib.height()), ib.width().max(ib.height()));
+                        if a > bbox.width().min(bbox.height()) || b > bbox.width().max(bbox.height()) {
+                            dead[k] = true; // (at any angle: the box's sides only swap at quarter turns)
+                            continue;
+                        }
+                        let (best, _) = search_placement(&layout, item, None, LBFEvaluator::new(&layout, item), config, &mut rng);
+                        match best {
+                            Some((dt, SampleEval::Clear { .. })) => {
+                                layout.place_item(item, dt);
+                                room -= item.shape_cd().area();
+                                left[part] -= 1;
+                                continue 'more; // the biggest first again: another copy may go in too
+                            }
+                            _ => dead[k] = true,
+                        }
+                    }
+                    break;
+                }
+                for pi in export_layout_snapshot(&layout.save(), 0).placed_items {
+                    let part = pi.item_id as usize;
+                    let p = Placed {
+                        part,
+                        reflected: pi.transformation.reflected,
+                        rotation: pi.transformation.rotation as f64,
+                        tx: pi.transformation.translation.0 as f64,
+                        ty: pi.transformation.translation.1 as f64,
+                    };
+                    let pp = &req.parts[part];
+                    contents.push(to_layout(&p, &crate::Part { outline: vec![], w: pp.w, copies: 0, angles: pp.angles.clone(), flip: pp.flip }, 0, 0.0));
+                }
+            }
+            if contents.is_empty() {
+                break; // the other copies' holes would stay empty too
+            }
+            is_host[h] = true;
+            left[h] -= 1;
+            filled.push(Filled { host: h, contents });
+        }
+    }
+    Ok(filled)
+}

@@ -21,7 +21,7 @@ if (error) throw new Error(error);
 // bench/fill-plan.mjs, --plan <file>), the filled parts packed as one
 const holes = opt("holes", "none");
 let data = original, expand = (l) => l;
-if (holes === "fill") {
+if (holes === "fill" && opt("plan")) {
   const filled = applyFill(original, JSON.parse(readFileSync(opt("plan"), "utf8")));
   data = filled.data;
   expand = filled.expand;
@@ -53,7 +53,7 @@ const onBest = (b) => {
   bests.push({ s: +elapsed().toFixed(2), inHoles, sheets: b.sheets, ok: !check.problems.length, missing: check.missing.reduce((n, m) => n + m.count, 0), used: use && +use.used.toFixed(3), covered: use && +use.covered.toFixed(3), efficiency: use && +use.efficiency.toFixed(3) });
 };
 let rejected = 0;
-const options = { onProgress: (p) => { rejected = p.rejected; }, openHoles: holes === "open", seed, quietMs: Infinity, shouldStop: () => elapsed() >= seconds, onBest, run: helpers.length ? run : undefined, helpers: helpers.length };
+const options = { fillHoles: holes === "fill" && !opt("plan"), onProgress: (p) => { rejected = p.rejected; }, openHoles: holes === "open", seed, quietMs: Infinity, shouldStop: () => elapsed() >= seconds, onBest, run: helpers.length ? run : undefined, helpers: helpers.length };
 const hard = setTimeout(() => finish("hard stop"), (seconds + 120) * 1000);
 let result;
 try {

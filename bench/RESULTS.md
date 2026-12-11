@@ -95,4 +95,15 @@ fit some hole by their box.
 | open | 9, 9, 9 | 14%, 26%, 21% (mean 20%) | 72.7% | 9–12 | 16.8–17.5 s | 9–17 |
 | fill | 9, 9, 9 | 11%, 13%, 12% (mean 12%) | 73.4% | 13 | 4.8–5.0 s, after the plan | 41 |
 
-The fill plan (13 parts in 6 parts' holes) took 1030 s on wst, one thread.
+The fill plan (13 parts in 6 parts' holes) took 1030 s on wst, one thread (JavaScript, Clipper no-fit polygons).
+
+The fill in the engine (`fill`, sparrow's placement search over each hole), same bench, run as `--holes fill`
+without a plan (the fill on the main thread, then the passes):
+
+| holes | sheets | last sheet used (seeds 1, 2, 3) | efficiency (mean) | parts in holes | first layout | passes in 60 s |
+|---|---|---|---|---|---|---|
+| none | 9, 9, 9 | 47%, 29%, 41% (mean 39%) | 71.0% | 0 | 6.6 s | 25–33 |
+| fill (engine) | 9, 9, 9 | 12%, 15%, 10% (mean 12%) | 73.4% | 13 | 8.4 s | 33–37 |
+
+The engine's fill: 3.1 s on wst in WebAssembly, one thread (13 parts in 7 parts' holes; 1.1 s native on 12 threads).
+The first layout is that much later; the passes after it are as quick as without.

@@ -3,16 +3,18 @@
 // passes with other seeds and more effort follow, on the helper workers when there are any, and the best one is kept.
 import { partLoops, allowedAngles } from "./format.js";
 import { checkLayout, lastSheetUse } from "./check.js";
-import { initSync, solve_json, solve_json_watch } from "./sparrow/glue.js";
+import { initSync, solve_json, solve_json_watch, fill_json } from "./sparrow/glue.js";
 import { WASM } from "./sparrow/wasm.js";
 import { QUIET } from "./packer.js";
 import { grow, holding } from "./shapes.js";
-import { openHoles, roomyHoles, shrink, smallestSide } from "./holes.js";
+import { applyFill, fillRequest, openHoles, planOf, roomyHoles, shrink, smallestSide } from "./holes.js";
 
 /** mm: outlines are simplified this much, holding the part (at most twice this outside it), to read them in faster. */
 const HOLD = 0.1;
 /** The parts' fail-fast poles (jagua-rs's n_pole_limits): fewer than sparrow's default, to read them in faster. */
 const POLES = [[24, 0], [10, 0.8], [6, 0.9]];
+/** The fill's poles: fewer still, as its parts are read in for a few hundred placements only (2 s less on plates-160). */
+const FILL_POLES = [[8, 0], [4, 0.8], [2, 0.9]];
 /** mm: an opened hole's channel, cut after growing (only the packer sees it: the part is cut whole). */
 const OPEN_WIDTH = 0.02;
 
@@ -147,6 +149,36 @@ function better(a, b) {
  * busy. Passes are taken in order, so a seed gives the same layouts at the same try counts.
  */
 export async function pack(data, options = {}) {
+  if (!options.fillHoles) return packAll(data, options);
+  // Parts in holes: the holes are filled first (the engine's fill), each filled part is packed as one, and every
+  // layout is given back for the export as it is, the contents placed with their hosts and checked once more.
+  if (!ready()) throw new Error("nest-pack: the sparrow engine can't run here");
+  const plan = holesPlan(data);
+  if (!plan.length) return packAll(data, options);
+  const filled = applyFill(data, plan);
+  const host = (id) => id.replace(/#filled\d+$/, "");
+  const { onBest = () => {}, onFrame } = options;
+  let best = null;
+  const result = await packAll(filled.data, {
+    ...options,
+    onBest: (b) => {
+      const layout = filled.expand(b.layout);
+      if (checkLayout(data, layout).problems.length) return console.warn("nest-pack: a layout with parts in holes failed the check");
+      best = { ...b, layout };
+      onBest({ ...b, layout, tooBig: [...new Set(b.tooBig.map(host))] });
+    },
+    ...(onFrame ? { onFrame: (f) => onFrame({ ...f, part: f.part && host(f.part), layout: filled.expand(f.layout) }) } : {}),
+  });
+  return { ...result, tooBig: [...new Set(result.tooBig.map(host))], best: best && { ...result.best, layout: best.layout, sheets: best.sheets } };
+}
+
+/** Which parts go in which parts' holes: the engine's fill, as a plan for applyFill ([] when none fit). */
+export function holesPlan(data, options) {
+  if (!ready()) throw new Error("nest-pack: the sparrow engine can't run here");
+  return planOf(data, JSON.parse(fill_json(JSON.stringify(fillRequest(data, { poles: FILL_POLES, ...options })))));
+}
+
+async function packAll(data, options = {}) {
   const { onBest = () => {}, onProgress = () => {}, quietMs = QUIET, maxTries = Infinity, shouldStop = () => false, onFrame } = options;
   const base = typeof options.seed === "number" ? options.seed >>> 0 : hash(String(options.seed ?? JSON.stringify(data)));
   const run = options.run || ((task, payload) => Promise.resolve(tasks[task](payload)));

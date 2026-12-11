@@ -1,14 +1,12 @@
 // Parts in other parts' holes (trial, branch part-in-hole). Two ways:
 //  - openHoles: a hole big enough for a part gets a channel to the outside in the outline the packer sees, so the
 //    packer can put parts in it like in any notch (the part itself is cut whole: the channel is only in its outline).
-//  - fillHoles: holes are filled first, greedily, and a part with parts in its holes is packed as one.
+//  - fill: holes are filled first (engine-sparrow's fill: fillRequest, planOf), and a part with parts in its holes is
+//    packed as one (applyFill).
 import { ClipperLib } from "./vendor/clipper.js";
 import { partLoops, allowedAngles } from "./format.js";
 import { place } from "./check.js";
-import { holding, simplify } from "./shapes.js";
-
-/** mm: the filling works on outlines simplified this much (still holding the part, holes still inside the hole). */
-const FILL_TOL = 0.5;
+import { holding } from "./shapes.js";
 
 const S = 100000; // Clipper's integers: 1e-5 mm
 const toC = (pts) => pts.map((p) => ({ X: Math.round(p.x * S), Y: Math.round(p.y * S) }));
@@ -108,129 +106,10 @@ function cut(outline, holes, width) {
   return areaOf(poly) < 0 ? poly.reverse() : poly;
 }
 
-// ---------------------------------------------------------------- filling holes first
-
-const neg = (pts) => pts.map((p) => ({ x: -p.x, y: -p.y }));
-
-/** Clipper boolean on paths. */
-function bool(type, subject, clip) {
-  const c = new ClipperLib.Clipper();
-  c.AddPaths(subject, ClipperLib.PolyType.ptSubject, true);
-  if (clip.length) c.AddPaths(clip, ClipperLib.PolyType.ptClip, true);
-  const out = new ClipperLib.Paths();
-  c.Execute(type, out, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
-  return out;
-}
-
-/** Translations t (Clipper paths) with t + B inside the loop H (both {x, y}, B about its own origin). */
-function insideFit(H, B) {
-  const sweep = ClipperLib.Clipper.MinkowskiSum(toC(neg(B)), toC(H), true);   // t + B touches H's edge
-  // what's left of H (moved by -B[0]) once the sweep is taken away: t + B[0] in H and t + B not across its edge
-  const Hb = toC(H.map((p) => ({ x: p.x - B[0].x, y: p.y - B[0].y })));
-  return bool(ClipperLib.ClipType.ctDifference, [Hb], sweep);
-}
-
-/** Translations t with t + B overlapping P. */
-function overlapping(P, B) {
-  const sweep = ClipperLib.Clipper.MinkowskiSum(toC(neg(B)), toC(P), true);
-  const inP = toC(P.map((p) => ({ x: p.x - B[0].x, y: p.y - B[0].y })));     // B inside P
-  const holdsP = toC(neg(B).map((q) => ({ x: q.x + P[0].x, y: q.y + P[0].y }))); // P inside B
-  // one region first: the sweep's own holes (B inside P, P inside B) would cancel those two out if just put side by side
-  return bool(ClipperLib.ClipType.ctUnion, sweep, [inP, holdsP].map((q) => (ClipperLib.Clipper.Orientation(q) ? q : q.reverse())));
-}
-
-/** Clipper paths shrunk by 2 µm: the slivers Clipper's rounding leaves along shared edges go. */
-function solid(paths) {
-  if (!paths.length) return paths;
-  const o = new ClipperLib.ClipperOffset(2, 0.25 * S);
-  o.AddPaths(paths, ClipperLib.JoinType.jtMiter, ClipperLib.EndType.etClosedPolygon);
-  const out = new ClipperLib.Paths();
-  o.Execute(out, -0.002 * S);
-  return out;
-}
-
-/** The lowest, then leftmost, point of the paths' area (a vertex), or null. */
-function lowestLeft(paths) {
-  // (and a place that is a sliver under 0.01 mm² is no place: what Clipper's rounding leaves where the regions meet)
-  paths = solid(paths.filter((f) => Math.abs(ClipperLib.Clipper.Area(f)) > 0.01 * S * S)).filter((f) => Math.abs(ClipperLib.Clipper.Area(f)) > 0.001 * S * S);
-  let best = null;
-  for (const path of paths) for (const p of path) if (!best || p.Y < best.Y || (p.Y === best.Y && p.X < best.X)) best = p;
-  return best && { x: best.X / S, y: best.Y / S };
-}
+// ---------------------------------------------------------------- filling holes first (the engine's fill)
 
 /**
- * Which parts go in which big parts' holes, greedily (the biggest host first, its biggest hole first, the biggest part
- * that fits first, at the lowest then leftmost place): [{ host: id, contents: [{ id, angle, flip, x, y }] }], one
- * entry per filled copy, the contents placed in the host's own frame.
- */
-export function fillPlan(data, { grow = (data.settings.distance + 0.01) / 2 } = {}) {
-  const side = smallestSide(data);
-  const D = data.settings.distance;
-  const info = data.parts.map((p) => {
-    const L = partLoops(p, "coarse");
-    const grown = offset([holding(L.outline, FILL_TOL)], grow).sort((a, b) => Math.abs(areaOf(b)) - Math.abs(areaOf(a)))[0];
-    return { p, L, grown, area: Math.abs(areaOf(L.outline)), grownArea: Math.abs(areaOf(grown)), left: p.copies };
-  });
-  // contents: parts whose angles are quarter turns (their own or the default), so any quarter turn of the host keeps them right
-  const quarter = (p) => allowedAngles(p).every((a) => a % 90 === 0);
-  const hostsOrder = info.filter((x) => quarter(x.p) && roomyHoles(x.L.holes, D, side).length)
-    .sort((a, b) => b.area - a.area);
-  const filled = [];                       // { host: info, flip, contents: [{ info, angle, flip, x, y }] }
-  const isHost = new Set();
-  for (const host of hostsOrder) {
-    const holes = roomyHoles(host.L.holes, D, side).map((h) => offset([simplify(h, FILL_TOL)], -grow - FILL_TOL)).flat()
-      .filter((h) => areaOf(h) !== 0).map((h) => (areaOf(h) < 0 ? h.slice().reverse() : h))
-      .sort((a, b) => areaOf(b) - areaOf(a));
-    for (let copy = 0; copy < host.left; ) {
-      const contents = [];
-      // grown outlines placed in this copy's holes: all of them, as hole loops can overlap (a hole and a pocket's
-      // loop round it, say)
-      const placed = [];
-      for (const H of holes) {
-        const hb = boxOf(H);
-        let room = areaOf(H);
-        // every way a part could go in, biggest part first; one that doesn't fit now won't later (only more is in it)
-        const ways = [];
-        for (const c of info) {
-          if (c === host || isHost.has(c) || c.left <= 0 || !quarter(c.p) || c.grownArea > room) continue;
-          for (const flip of c.p.up === "any" ? [false, true] : [false]) {
-            for (const angle of allowedAngles(c.p)) {
-              const B = place(c.grown, angle, 0, 0, flip, c.p.w);
-              const bb = boxOf(B);
-              if (bb.w <= hb.w && bb.h <= hb.h) ways.push({ c, flip, angle, B });
-            }
-          }
-        }
-        ways.sort((a, b) => b.c.area - a.c.area);
-        const fits = new Map();
-        for (let i = 0; i < ways.length; i++) {
-          const w = ways[i];
-          if (w.dead || w.c.left <= 0 || w.c.grownArea > room) continue;
-          let free = fits.get(w) ?? solid(insideFit(H, w.B));
-          fits.set(w, free);
-          if (!free.length) { w.dead = true; continue; }
-          if (placed.length) free = bool(ClipperLib.ClipType.ctDifference, free, placed.flatMap((P) => overlapping(P, w.B)));
-          const t = lowestLeft(free.filter((f) => ClipperLib.Clipper.Area(f) > 0));
-          if (!t) { w.dead = true; continue; }
-          const np = w.B.map((p) => ({ x: p.x + t.x, y: p.y + t.y }));
-          placed.push(np);
-          contents.push({ info: w.c, angle: w.angle, flip: w.flip, x: t.x, y: t.y });
-          w.c.left--;
-          room -= w.c.grownArea;
-          i = -1;                            // the biggest first again: another copy may go in too
-        }
-      }
-      if (!contents.length) break;          // the next copies' holes would stay empty too
-      filled.push({ host, contents });
-      isHost.add(host);
-      host.left--;
-    }
-  }
-  return filled.map((f) => ({ host: f.host.p.id, contents: f.contents.map(({ info, ...c }) => ({ id: info.p.id, ...c })) }));
-}
-
-/**
- * An export with each filled copy (`plan`: fillPlan's) as a part of its own, its contents' copies taken away: { data,
+ * An export with each filled copy (`plan`: planOf's) as a part of its own, its contents' copies taken away: { data,
  * expand }, expand(layout) → the layout for the original export, the contents placed with their hosts.
  */
 export function applyFill(data, plan) {
@@ -265,10 +144,43 @@ export function applyFill(data, plan) {
   return { data: { ...data, parts }, expand, moved: plan.reduce((n, f) => n + f.contents.length, 0) };
 }
 
-/** fillPlan, then applyFill. */
-export function fillHoles(data, options) {
-  const plan = fillPlan(data, options);
-  return { plan, ...applyFill(data, plan) };
+/** The engine's fill request (engine-sparrow's FillRequest) for an export. */
+export function fillRequest(data, { seed = 1, samples, poles } = {}) {
+  const D = data.settings.distance;
+  const side = smallestSide(data);
+  const quarter = (p) => allowedAngles(p).every((a) => a % 90 === 0);
+  const loops = data.parts.map((p) => partLoops(p, "coarse"));
+  const holes = data.parts.map((p, i) => (quarter(p) ? roomyHoles(loops[i].holes, D, side) : []));
+  // the biggest room in any hole (its box after the distance, sides sorted): a part whose box can't fit it is not
+  // read in for the fill (reading parts in is most of the fill's time, and the big ones are the slow ones)
+  const rooms = holes.flat().flatMap((h) => shrink(h, D)).map((h) => { const b = boxOf(h); return [Math.min(b.w, b.h), Math.max(b.w, b.h)]; });
+  const fits = (p, i) => {
+    const b = boxOf(loops[i].outline), s = [Math.min(b.w, b.h), Math.max(b.w, b.h)];
+    return rooms.some((r) => s[0] <= r[0] && s[1] <= r[1]);
+  };
+  return {
+    distance: D,
+    seed,
+    ...(samples ? { samples } : {}),
+    ...(poles ? { poles } : {}),
+    parts: data.parts.map((p, i) => ({
+      outline: holding(loops[i].outline, 0.1).map((q) => [q.x, q.y]),
+      holes: holes[i].map((h) => h.map((q) => [q.x, q.y])),
+      w: p.w,
+      copies: p.copies,
+      angles: allowedAngles(p),
+      flip: p.up === "any",
+      content: quarter(p) && fits(p, i),
+    })),
+  };
+}
+
+/** The engine's answer to fillRequest as a plan (fillPlan's form). */
+export function planOf(data, filled) {
+  return filled.map((f) => ({
+    host: data.parts[f.host].id,
+    contents: f.contents.map((c) => ({ id: data.parts[c.part].id, angle: c.angle, flip: c.flip, x: c.x, y: c.y })),
+  }));
 }
 
 /** A content's placement on the sheet: the host's placement after the content's own (in the host's frame). */
