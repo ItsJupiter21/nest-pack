@@ -1,6 +1,7 @@
 // The nest-pack page: paste the export from Nest's External tab (or open its Link), nest it with nest-pack (../src/,
 // the same files as the package), show the best layout so far.
 import { parseExport, startNesting, canWatch, checkLayout, lastSheetUse, svg, partLoops, place, box, gap } from "../src/index.js";
+import { ClipperLib } from "../src/vendor/clipper.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -60,7 +61,34 @@ let playingPass = -1;
 /** ms each kind of step stays on screen. */
 const STEP_MS = { place: 45, push: 170, press: 60, "gave up": 1200, fill: 70, full: 250 };
 
-/** A frame's copies on its sheet, placed, each with mark "hot" when it overlaps another (or is too close to it). */
+/** Where two placed copies clash: each grown by half the spacing, where they overlap (polygons, mm). */
+function clash(a, b, d) {
+  const S = 1000; // (Clipper works in integers: µm)
+  const region = (it) => {
+    const rings = [it.outline, ...it.holes].map((r, i) => {
+      const path = r.map((q) => ({ X: Math.round(q.x * S), Y: Math.round(q.y * S) }));
+      // (outline one way round, holes the other, as the offset reads them)
+      if (ClipperLib.Clipper.Orientation(path) !== (i === 0)) path.reverse();
+      return path;
+    });
+    const offset = new ClipperLib.ClipperOffset(2, 0.25 * S);
+    offset.AddPaths(rings, ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon);
+    const out = new ClipperLib.Paths();
+    offset.Execute(out, (d / 2) * S);
+    return out;
+  };
+  const c = new ClipperLib.Clipper();
+  c.AddPaths(region(a), ClipperLib.PolyType.ptSubject, true);
+  c.AddPaths(region(b), ClipperLib.PolyType.ptClip, true);
+  const out = new ClipperLib.Paths();
+  c.Execute(ClipperLib.ClipType.ctIntersection, out, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+  return out.map((p) => p.map((q) => ({ x: q.X / S, y: q.Y / S })));
+}
+
+/**
+ * A frame's copies on its sheet, placed, each with mark "hot" when it overlaps another (or is too close to it); and
+ * where they clash (`items.clash`, polygons).
+ */
 function framePlaced(frame) {
   const d = data.settings.distance;
   const byId = new Map(data.parts.map((p) => [p.id, p]));
@@ -75,20 +103,29 @@ function framePlaced(frame) {
     };
   });
   // (the fill only puts parts where they are clear: and its contents lie inside their host's outline)
-  if (frame.stage === "fill" || frame.stage === "full") return items;
+  const clashes = [];
+  if (frame.stage === "fill" || frame.stage === "full") { items.clash = clashes; return items; }
   for (let i = 0; i < items.length; i++) {
     for (let j = i + 1; j < items.length; j++) {
       const a = items[i].box, b = items[j].box;
       if (a.x0 > b.x1 + d || b.x0 > a.x1 + d || a.y0 > b.y1 + d || b.y0 > a.y1 + d) continue;
-      if (gap(items[i], items[j]) < d - 0.05) items[i].mark = items[j].mark = "hot";
+      if (gap(items[i], items[j]) < d - 0.05) {
+        items[i].mark = items[j].mark = "hot";
+        clashes.push(...clash(items[i], items[j], d));
+      }
     }
   }
+  items.clash = clashes;
   return items;
 }
 
 function drawLive(frame) {
   const items = framePlaced(frame);
-  $("nestliveview").innerHTML = svg(data, items, 1).replace(">Sheet 1<", `>Sheet ${frame.sheet + 1}<`);
+  // (where parts clash, in red over them: svg's frame, y up, the sheet 34 mm below its name as in draw.js)
+  const H = data.settings.sheet.height;
+  const ring = (r) => "M" + r.map((q) => `${+q.x.toFixed(1)} ${+(34 + H - q.y).toFixed(1)}`).join("L") + "Z";
+  const marks = items.clash.length ? `<path class="clash" fill-rule="nonzero" d="${items.clash.map(ring).join("")}"/>` : "";
+  $("nestliveview").innerHTML = svg(data, items, 1).replace(">Sheet 1<", `>Sheet ${frame.sheet + 1}<`).replace(/<\/svg>$/, `${marks}</svg>`);
   // (one short line of about the same length whatever happens, so the page doesn't jump: the part's name and the
   // overlaps are in the picture)
   const line = $("nestlivestate");
