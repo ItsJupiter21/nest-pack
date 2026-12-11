@@ -113,8 +113,8 @@ pub struct Content {
 }
 
 /// What the fill looks like right now, for watching it work: the host copy being filled (`host`, its `copy` counted
-/// from 0) and what is in its holes so far, in its frame; `part` went in last (`stage` "in"), or the copy is done
-/// ("full": no room left in it for any part; sent only when something went in).
+/// from 0) and what is in its holes so far, in its frame; `part` went in last (`stage` "in") or found no room left
+/// ("full").
 #[derive(Serialize, Clone, Debug)]
 pub struct FillFrame {
     pub host: usize,
@@ -337,17 +337,18 @@ impl Filler<'_, '_> {
                             }
                             continue 'more; // the biggest first again: another copy may go in too
                         }
-                        _ => dead[k] = true,
+                        _ => {
+                            dead[k] = true;
+                            if watched {
+                                self.show(&contents, &layout, "full", Some(p));
+                            }
+                        }
                     }
                 }
                 break;
             }
             let placed = self.placed_in(&layout, true);
             contents.extend(placed);
-        }
-        if watched && !contents.is_empty() {
-            self.watch.last = None; // (always sent: the copy's last frame)
-            self.show(&contents, &Layout::new(self.containers[part][0].clone()), "full", None);
         }
         // then the holes of what went in (the copies left after this level, the biggest part first)
         if depth > 1 && !self.req.small_first {

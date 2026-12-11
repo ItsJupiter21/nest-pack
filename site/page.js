@@ -95,7 +95,7 @@ function drawLive(frame) {
   line.classList.add("ticker");
   line.classList.toggle("stuck", frame.stage === "gave up");
   if (frame.stage === "fill" || frame.stage === "full") {
-    line.textContent = `Filling holes · ${frame.host} · ${frame.inside} in` + (frame.stage === "full" ? " · no room left" : "");
+    line.textContent = `Filling holes · ${frame.host} · ${frame.inside} in` + (frame.stage === "full" ? ` · no room left for ${frame.part}` : "");
     return;
   }
   line.textContent = `Try ${frame.pass + 1} · sheet ${frame.sheet + 1} · ` + (
