@@ -107,3 +107,8 @@ without a plan (the fill on the main thread, then the passes):
 
 The engine's fill: 3.1 s on wst in WebAssembly, one thread (13 parts in 7 parts' holes; 1.1 s native on 12 threads).
 The first layout is that much later; the passes after it are as quick as without.
+
+Fill order (2026-12-11), the fill alone on plates-160, seeds 1–3, one thread native: biggest parts first with the holes
+of what went in filled after (3 deep): 15, 15, 15 parts in holes, 0.162, 0.160, 0.161 m² of parts; smallest holes
+first, each filled part then going in bigger holes with what is in it (`small_first`): 14, 14, 16 parts,
+0.161, 0.163, 0.165 m². The same within the seeds' spread; 2.2–2.6 s either way.

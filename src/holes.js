@@ -157,7 +157,7 @@ export function applyFill(data, plan) {
 }
 
 /** The engine's fill request (engine-sparrow's FillRequest) for an export. */
-export function fillRequest(data, { seed = 1, samples, poles } = {}) {
+export function fillRequest(data, { seed = 1, samples, poles, smallFirst = false } = {}) {
   const D = data.settings.distance;
   const side = smallestSide(data);
   const quarter = (p) => allowedAngles(p).every((a) => a % 90 === 0);
@@ -175,6 +175,7 @@ export function fillRequest(data, { seed = 1, samples, poles } = {}) {
     seed,
     ...(samples ? { samples } : {}),
     ...(poles ? { poles } : {}),
+    ...(smallFirst ? { small_first: true } : {}),
     parts: data.parts.map((p, i) => ({
       outline: holding(loops[i].outline, 0.1).map((q) => [q.x, q.y]),
       holes: holes[i].map((h) => h.map((q) => [q.x, q.y])),

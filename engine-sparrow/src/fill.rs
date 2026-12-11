@@ -53,6 +53,11 @@ pub struct FillRequest {
     /// The parts' fail-fast poles, as `Request::poles` (fewer read in faster).
     #[serde(default)]
     pub poles: Option<[(usize, f32); 3]>,
+    /// Smallest holes first: the parts with the smallest holes are filled first, and a filled part can then go in a
+    /// bigger part's hole with what is in it (otherwise: the biggest parts first, and the holes of what went in filled
+    /// after, `DEPTH` deep).
+    #[serde(default)]
+    pub small_first: bool,
 }
 fn fill_samples() -> usize {
     400
@@ -137,6 +142,8 @@ struct Filler<'a> {
     containers: Vec<Vec<Container>>,
     left: Vec<u64>,
     is_host: Vec<bool>,
+    /// small_first: filled copies of each part, not yet in a hole (counted in `left`)
+    ready: Vec<Vec<Vec<Content>>>,
     rng: Xoshiro256PlusPlus,
     config: SampleConfig,
 }
@@ -155,7 +162,7 @@ impl Filler<'_> {
                 for &k in &self.order {
                     let p = self.ids[k];
                     let item = &self.items[k];
-                    if dead[k] || p == part || self.is_host[p] || self.left[p] == 0 || item.shape_cd().area() > room {
+                    if dead[k] || p == part || (!self.req.small_first && self.is_host[p]) || self.left[p] == 0 || item.shape_cd().area() > room {
                         continue;
                     }
                     let ib = item.shape_cd().bbox();
@@ -188,11 +195,13 @@ impl Filler<'_> {
                 };
                 let pp = &self.req.parts[p];
                 let at = to_layout(&placed, &crate::Part { outline: vec![], w: pp.w, copies: 0, angles: pp.angles.clone(), flip: pp.flip }, 0, 0.0);
-                contents.push(Content { at, contents: Vec::new() });
+                // (a filled copy goes in first, with what is in it)
+                let inside = self.ready[p].pop().unwrap_or_default();
+                contents.push(Content { at, contents: inside });
             }
         }
         // then the holes of what went in (the copies left after this level, the biggest part first)
-        if depth > 1 {
+        if depth > 1 && !self.req.small_first {
             for c in &mut contents {
                 if !self.containers[c.at.part].is_empty() {
                     c.contents = self.fill_part(c.at.part, depth - 1);
@@ -226,12 +235,33 @@ pub fn fill(req: &FillRequest) -> Result<Vec<Filled>> {
         containers,
         left: req.parts.iter().map(|p| p.copies).collect(),
         is_host: vec![false; req.parts.len()],
+        ready: vec![Vec::new(); req.parts.len()],
         rng: Xoshiro256PlusPlus::seed_from_u64(req.seed),
         config: SampleConfig { n_container_samples: req.samples, n_focussed_samples: 0, n_coord_descents: 3 },
     };
     let mut hosts: Vec<usize> = (0..req.parts.len()).filter(|&i| !req.parts[i].holes.is_empty()).collect();
     hosts.sort_by_key(|&i| std::cmp::Reverse(OrderedFloat(area(&req.parts[i].outline))));
     let mut filled = Vec::new();
+    if req.small_first {
+        // the parts with the smallest biggest hole first; each filled copy waits in `ready` to go in a bigger hole
+        let biggest = |i: usize| f.containers[i].first().map_or(0.0, |c| c.outer_cd().area());
+        hosts.sort_by_key(|&i| OrderedFloat(biggest(i)));
+        for h in hosts {
+            while f.left[h] > f.ready[h].len() as u64 {
+                f.left[h] -= 1; // (this copy is the host: none of its own copies goes in its holes)
+                let contents = f.fill_part(h, 1);
+                f.left[h] += 1;
+                if contents.is_empty() {
+                    break; // the other copies' holes would stay empty too
+                }
+                f.ready[h].push(contents);
+            }
+        }
+        for (h, ready) in f.ready.into_iter().enumerate() {
+            filled.extend(ready.into_iter().map(|contents| Filled { host: h, contents }));
+        }
+        return Ok(filled);
+    }
     for h in hosts {
         while f.left[h] > 0 {
             f.left[h] -= 1; // (this copy is the host: none of its own copies goes in its holes)
