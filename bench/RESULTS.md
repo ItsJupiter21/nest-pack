@@ -149,3 +149,15 @@ no longer leaves the others idle; answers are still taken in order); and each pa
 once the copies it has left need more area than that layout has left (its full sheets and its last one up to its
 rightmost part): 26–35 passes cut per run, never one that could have won. On the page (headless Chromium, the
 Thinkpad), the first layout 17–19 s → 10–11 s.
+
+Watching it work (2026-12-11), plates-160 with fillHoles, Flow, 8 threads, 90 s, the three side by side per seed
+(`run-mt.mjs --watch --frame-ms 0|40`: frames from one helper's passes, counted on the main thread and dropped):
+
+| watch | first layout (seeds 1–3) | passes in 90 s | the same final best at |
+|---|---|---|---|
+| off | 5.7, 5.8, 6.1 s | 41, 29, 37 | 57, 77, 54 s |
+| on, every frame (2,400–3,200 frames) | 5.7, 6.2, 6.2 s | 42, 30, 36 | 60, 85, 56 s |
+| on, ≤ 1 per 40 ms (2,200–2,600) | 5.7, 5.8, 6.2 s | 42, 33, 34 | 66, 78, 49 s |
+
+The same layouts, about as many passes: the cost is within the runs' spread (before, watching ran every pass on one
+worker, about a seventh of the passes on 8 threads). Every frame stays the default, for a smooth slowed-down playback.
