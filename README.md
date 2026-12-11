@@ -52,7 +52,9 @@ page always runs this version of nest-pack.
   (another last sheet) and push harder (fewer sheets), on the helper workers, and the best is kept: fewest sheets, then
   the least of the last sheet's width. Outlines are the 0.1 mm packing polygons, simplified within 0.1 mm while still
   holding the part; jagua-rs grows each by half the distance (plus 5 µm). Parts are read in once per worker, so later
-  passes are quick (on 160 robot plates: about 6 s to read them in, 0.3 s for a quick pass).
+  passes are quick (on 160 robot plates: about 6 s to read them in, 0.3 s for a quick pass). Parts without a grain are
+  tried at quarter turns, and every fourth pass in 45° steps; a part whose box fits the sheet at no quarter turn also
+  gets the angle where it fits best (to 0.5°), in every pass, so a plate that only fits on the slant still goes on.
 - **Parts in holes** (sparrow engine; `startNesting`'s `partsInHoles`, the engine's `pack(data, { fillHoles: true })`): before
   packing, the holes a part could go in are filled (`holesPlan`, the engine's `fill`): the parts with the smallest
   holes first, each hole a container of its own (shrunk by half the distance), and the biggest part that finds a clear

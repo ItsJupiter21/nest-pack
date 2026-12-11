@@ -63,6 +63,7 @@ export function request(data, { seed = 1, pass = 0, seconds = 300, open = false 
   // The engine then gets distance 0 and the margin less half the distance.)
   const D = data.settings.distance;
   const side = open ? smallestSide(data) : 0;
+  for (const p of data.parts) slant(p, data.settings.sheet);
   const outline = (p) => {
     const L = partLoops(p, "coarse");
     const held = holding(L.outline, HOLD);
@@ -90,10 +91,39 @@ export function request(data, { seed = 1, pass = 0, seconds = 300, open = false 
   };
 }
 
-/** The angles a part is tried at: its grain's, else quarter turns, or every `step` degrees when given. */
+/**
+ * The angles a part is tried at: its grain's, else quarter turns, or every `step` degrees when given; and a part without a
+ * grain that only fits the sheet on the slant also gets the angle it fits best at (`slant`).
+ */
 function anglesFor(part, step) {
-  if (part.angles || !step) return allowedAngles(part);
-  return Array.from({ length: Math.round(360 / step) }, (_, i) => i * step);
+  if (part.angles) return allowedAngles(part);
+  const base = step ? Array.from({ length: Math.round(360 / step) }, (_, i) => i * step) : allowedAngles(part);
+  return [...base, ...(slanted.get(part) || [])];
+}
+
+/**
+ * A part without a grain whose box fits no quarter turn inside the sheet's margin may still fit turned: the angle where
+ * its outline's box leaves the most room (to 0.5°), and that turned over end for end. Worked out once per part and sheet.
+ */
+const slanted = new WeakMap();
+function slant(part, sheet) {
+  if (part.angles || slanted.has(part)) return;
+  const W = sheet.width - 2 * sheet.margin, H = sheet.height - 2 * sheet.margin;
+  const fits = (w, h) => w <= W + 1e-6 && h <= H + 1e-6;
+  if (fits(part.w, part.h) || fits(part.h, part.w)) return slanted.set(part, []);
+  const pts = holding(partLoops(part, "coarse").outline, HOLD);
+  let best = null;
+  for (let i = 1; i < 360; i++) {
+    const a = i / 2, r = (a * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const q of pts) {
+      const x = q.x * c - q.y * s, y = q.x * s + q.y * c;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    const room = Math.min(W - (x1 - x0), H - (y1 - y0));
+    if (room >= 0 && (!best || room > best.room)) best = { a, room };
+  }
+  slanted.set(part, best ? [best.a, best.a + 180] : []);
 }
 
 /** Where a watched pass's frames go (`watch`): one sink at a time, set before the pass runs here. */

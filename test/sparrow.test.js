@@ -64,6 +64,17 @@ test("sparrow: the same seed gives the same layouts", async () => {
   assert.deepEqual(a.bests.map((x) => [x.tries, x.layout]), b.bests.map((x) => [x.tries, x.layout]));
 });
 
+test("sparrow: a part too long for the sheet square on, or at 45°, is turned to the angle it fits at, from the first pass", async () => {
+  // 1050 × 40 in 980 × 580: square on too long, at 45° too tall; at about 30° it fits
+  const data = parsed(exportOf([cornerPart({ outline: [0, 0, 0, 1050, 0, 0, 1050, 40, 0, 0, 40, 0], w: 1050, h: 40, copies: 2 })]));
+  const result = await sparrow.pack(data, { maxTries: 1 });
+  assert.equal(result.best.layout.placements.length, 2);
+  assert.deepEqual(result.tooBig, []);
+  const check = checkLayout(data, result.best.layout);
+  assert.deepEqual(check.problems, []);
+  for (const pl of result.best.layout.placements) assert.ok(pl.angle % 90 !== 0, `turned on the slant (${pl.angle}°)`);
+});
+
 test("sparrow: when no part fits, it says so (none), as SVGnest's packer does", async () => {
   const data = parsed(exportOf([cornerPart({ outline: [0, 0, 0, 2000, 0, 0, 2000, 80, 0, 0, 80, 0], w: 2000, h: 80 })]));
   // (it says so once a pass has tried the 45° steps too: the third)
