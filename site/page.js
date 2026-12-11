@@ -278,7 +278,7 @@ async function loadDemo() {
   start();
 }
 $("nestdemo").addEventListener("click", loadDemo);
-// Watch it work, opened or closed: frames from the next pass on, or none; "Best so far" names the other view while open.
+// Watch it work, opened or closed: frames from the next pass on, or none; "Layout" names the best so far while open.
 function watchToggled() {
   const open = $("nestlive").open;
   $("nestbestlabel").hidden = !open;
