@@ -218,6 +218,15 @@ async def steps(browser, url, export, seconds):
       const run = P.startNesting(data, { workers: 2, quietMs: 500, onBest: (b) => { engine = b.engine || 'svgnest'; } });
       await run.done; return engine; })()""")
     yield f"the workers run the sparrow engine ({engine})", engine == "sparrow"
+    # Watching it work: canWatch() on the page itself (its own CSP must let WebAssembly compile), frames drawn.
+    yield "canWatch() is true on the page", await browser.js(
+        "(async () => (await import(new URL('src/index.js', document.baseURI).href)).canWatch())()") is True
+    await browser.go("about:blank")
+    await browser.open_link(url + "#watch")
+    seen = await wait_for(browser, "!!document.querySelector('#nestliveview svg')", 60)
+    state = await browser.js("document.getElementById('nestlivestate').textContent")
+    yield f"#watch shows it working ({state[:60]!r})", seen is True and "WebAssembly" not in state
+    await browser.js("(() => { document.getElementById('neststop').click(); return true; })()")
     await browser.js("(() => { location.hash = '#nest=%E0%A4%A'; return true; })()")      # the same page: hashchange
     await asyncio.sleep(.5)
     yield "a broken Link: a message", await browser.js(

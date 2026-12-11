@@ -108,7 +108,8 @@ const run = startNesting(data, { onBest: ({ layout, sheets }) => show(layout), q
   `part` is the id being pushed in. Parts overlap in a frame while they are moved apart, so frames are for showing
   only: they are not checked, and never a layout for Onshape. The page's "Watch it work" uses it. Only the sparrow
   engine sends frames: where WebAssembly can't run, `canWatch()` is false and `onFrame` is left out (it packs as
-  without it, on every worker).
+  without it, on every worker). `canWatch()` tries on the page that calls it, so a page with a Content-Security-Policy
+  needs `'wasm-unsafe-eval'` in its `script-src` (this page has it); the workers have their own policy.
 - `pack(data, { onBest, onProgress, quietMs, maxTries, shouldStop, nfp, levels, tolerance })`: the same without workers
   (Node, tests). `levels` replaces `LEVELS`; `tolerance` packs at that one level only.
 - `earlierSheets` (default `EARLIER_SHEETS`, 0.1): how much the earlier sheets' widths count against the last sheet's in the
