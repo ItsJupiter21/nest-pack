@@ -28,7 +28,9 @@
     <div id="nest">
       <p>Made for the <a href="https://cad.onshape.com/documents/c45956bd159c37926df1355b/w/b8cd47e74af2b458c63496aa/e/ccca6e0608827dc2613bed91"><strong>Nest</strong>
           feature in Onshape</a>: choose External and paste below, or
-        <button type="button" class="linkish" id="nestdemo">load the demo</button> (a robot's 19 plates).
+        <button type="button" class="linkish" id="nestdemo">load the demo</button>: the 19 arm plates of
+        <a href="https://www.chiefdelphi.com/t/fish-frenzy-2485-and-346-2024-summer-cadathon/468452/8">Fish Frenzy</a>,
+        2485 and 346's 2024 Summer CADathon robot.
         <label class="big" for="nestin">Exported parts</label>
         <textarea id="nestin" rows="4" spellcheck="false" autocomplete="off"
           placeholder='{"format":"nest-layout 3", ...}'></textarea>
@@ -36,6 +38,10 @@
         <button type="button" class="button" id="nestgo">Nest</button>
         <label class="small watch"><input type="checkbox" id="nestholes" checked> Parts in holes</label>
         <label class="small watch"><input type="checkbox" id="nestwatch"> Watch it work</label>
+        <select class="small" id="nestpace" aria-label="How to watch" hidden>
+          <option value="slow">slowed down</option>
+          <option value="live">live</option>
+        </select>
         <span class="small">Runs locally, might take a while.</span>
       </div>
       <p class="problem" id="nestproblem" role="alert" hidden></p>
