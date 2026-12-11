@@ -100,6 +100,9 @@ function anglesFor(part, step) {
 let frameSink = null;
 
 /** Sends the frames of the next requests with `watch: true` that run here to `sink(frame)` (null: none). */
+/** A watched pass's frames from a helper: at most one per this many ms (but every push given up). */
+const FRAME_MS = 0;
+
 export function watch(sink) {
   frameSink = sink;
 }
@@ -163,10 +166,10 @@ export async function pack(data, options = {}) {
     best = { score: s, layout, sheets: b.sheets, bound: boundOf(data, check.placed, b.sheets, s) };
     onBest({ ...b, layout, tooBig });
   };
-  // With helpers (and not watching), one works out the fill while the others pack the job as it is, so the first
-  // layout comes as soon as without parts in holes; the filled job's passes then run as they would have.
+  // With helpers, one works out the fill while the others pack the job as it is, so the first layout comes as soon as
+  // without parts in holes; the filled job's passes then run as they would have (its tries numbered on from these).
   let plan, tries = 0, from = 0;
-  if (options.run && options.helpers > 1 && !onFrame) {
+  if (options.run && options.helpers > 1) {
     let planned = false;
     options.run("fill", data).then((p) => { plan = p; planned = true; });
     const first = await packAll(data, {
@@ -174,6 +177,8 @@ export async function pack(data, options = {}) {
       ...options, quietMs: Infinity, bound: () => best?.bound, quick: true, helpers: Math.min(2, options.helpers - 1),
       onBest: (b) => offer(b, b.layout, b.tooBig),
       shouldStop: () => planned || shouldStop(),
+      // (a watched pass of this job may still be running once the filled job starts: its frames stop then)
+      ...(onFrame ? { onFrame: (f) => { if (!planned) onFrame(f); } } : {}),
     });
     if (first.none || !planned) return first;     // (nothing fits, or stopped)
     tries = first.tries;
@@ -194,7 +199,7 @@ export async function pack(data, options = {}) {
     bound: () => best?.bound,
     onProgress: progress,
     onBest: (b) => offer(b, filled.expand(b.layout), [...new Set(b.tooBig.map(host))]),
-    ...(onFrame ? { onFrame: (f) => onFrame({ ...f, part: f.part && host(f.part), layout: filled.expand(f.layout) }) } : {}),
+    ...(onFrame ? { onFrame: (f) => onFrame({ ...f, pass: f.pass + tries, part: f.part && host(f.part), layout: filled.expand(f.layout) }) } : {}),
   });
   return { ...result, tries: result.tries + tries, tooBig: [...new Set(result.tooBig.map(host))], best: best && { layout: best.layout, sheets: best.sheets } };
 }
@@ -228,21 +233,32 @@ async function packAll(data, options = {}) {
   const quick = !!options.quick;
   const queue = [];
   let next = options.from || 0;      // (the first pass: on from passes another run did)
-  // Watching (onFrame): every pass runs here, one after the other, its frames as layouts (copies numbered as placed),
-  // with the part being pushed in (or given up on) by id.
-  const watching = !!onFrame;
+  // Watching (onFrame): frames as layouts (copies numbered as placed), with the part being pushed in (or given up on) by
+  // id. With helpers (options.run), one pass at a time is sent to be watched while options.watching() says so (never
+  // a run's first pass: it gives the first layout, and frames slow a pass down), and the others pack as they would;
+  // with none, every pass runs here, one after the other, all watched.
+  const inline = !!onFrame && !options.run;
+  const watchingNow = options.watching || (() => true);
+  const firstPass = next;
+  let watched = false;           // a watched pass is out
+  const frames = (pass) => (f) => onFrame({
+    pass, sheet: f.sheet, stage: f.stage, part: f.part === null ? null : data.parts[f.part].id,
+    layout: toLayout(data, { placements: f.placements }),
+  });
   const send = () => {
     const pass = next++;
     const { step, ...options } = passOptions(quick ? 0 : pass);
     const bound = boundNow();
     const payload = { ...req, ...options, parts: partsAt(step), seed: (base + pass * 0x9e3779b9) >>> 0, ...(bound ? { bound } : {}) };
-    if (watching) {
-      watch((f) => onFrame({
-        pass, sheet: f.sheet, stage: f.stage, part: f.part === null ? null : data.parts[f.part].id,
-        layout: toLayout(data, { placements: f.placements }),
-      }));
+    if (inline) {
+      watch(frames(pass));
       // (every frame: a pass takes well under a second, so the host plays them back at its own pace)
       track(Promise.resolve(tasks.solve({ ...payload, watch: true, frame_ms: 0 })));
+    } else if (onFrame && pass > firstPass && !watched && watchingNow()) {
+      watched = true;
+      const answer = run("solve", { ...payload, watch: true, frame_ms: options.frameMs ?? FRAME_MS }, frames(pass));
+      answer.then(() => { watched = false; });
+      track(answer);
     } else {
       track(run("solve", payload));
     }
@@ -257,7 +273,7 @@ async function packAll(data, options = {}) {
     queue.push(entry);
   };
   for (;;) {
-    while (running < (watching ? 1 : inFlight) && queue.length < (watching ? 1 : 4 * inFlight) && next < maxTries) send();
+    while (running < (inline ? 1 : inFlight) && queue.length < (inline ? 1 : 4 * inFlight) && next < maxTries) send();
     if (!queue[0].done) {
       await new Promise((done) => { wake = done; });
       wake = null;

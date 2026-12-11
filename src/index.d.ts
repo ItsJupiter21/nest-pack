@@ -121,10 +121,12 @@ export interface NestOptions {
     onBest?: (best: Best) => void;
     onProgress?: (progress: Progress) => void;
     /**
-     * Watch it work: frames of the pass being worked out. Runs one worker, so it finds layouts more slowly. Left out
-     * where canWatch() is false.
+     * Watch it work: frames of one pass at a time, worked out by one helper while the others pack as they would (with
+     * no helper, every pass, one at a time). Left out where canWatch() is false.
      */
     onFrame?: (frame: Frame) => void;
+    /** Whether frames come from the start (default true when onFrame is given); the run's watch(on) changes it. */
+    watching?: boolean;
     quietMs?: number;
     /** Same seed + data + nest-pack version: the same run. */
     seed?: number | string;
@@ -142,4 +144,4 @@ export interface NestOptions {
 }
 /** Whether startNesting's onFrame can run here (it needs WebAssembly). */
 export function canWatch(): boolean;
-export function startNesting(data: ExportData, options?: NestOptions): { done: Promise<NestResult>; stop(): void };
+export function startNesting(data: ExportData, options?: NestOptions): { done: Promise<NestResult>; stop(): void; watch(on: boolean): void };

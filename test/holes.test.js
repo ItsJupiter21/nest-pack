@@ -9,7 +9,7 @@ import { checkLayout } from "../src/check.js";
 import { exportOf, lPart, parsed, rationalDisc } from "./helpers.js";
 import { allowedAngles } from "../src/format.js";
 import { cases } from "./holes-cases.js";
-import { tasks as engineTasks } from "../src/engine.js";
+import { tasks as engineTasks, watch as engineWatch } from "../src/engine.js";
 
 /** A 300 mm square frame with a 200 mm square hole: room for a few small parts. */
 const frame = (extra = {}) => ({
@@ -126,6 +126,35 @@ test("fillHoles with helpers: the job as it is packs while a helper fills the ho
   for (const b of bests) assert.deepEqual(checkLayout(data, b.layout).problems, []);
   assert.deepEqual(checkLayout(data, result.best.layout).missing, []);
   assert.ok(order.lastIndexOf("solve") > order.indexOf("fill"), "passes after the fill (the filled job)");
+});
+
+test("watching with helpers: one pass at a time is watched (never the first), its frames in the parts' own ids, the layouts as without", async () => {
+  const data = job();
+  let out = 0, most = 0, firstWatched = null;
+  const run = (task, payload, onFrame) => new Promise((done) => setTimeout(() => {
+    if (payload.watch) { out++; most = Math.max(most, out); if (firstWatched === null) firstWatched = payload.seed; engineWatch(onFrame); }
+    try {
+      done(engineTasks[task](payload));
+    } finally {
+      if (payload.watch) { out--; engineWatch(null); }
+    }
+  }, task === "fill" ? 30 : 5));
+  const frames = [], bests = [];
+  const options = { maxTries: 6, seed: 1, fillHoles: true, run, helpers: 3 };
+  const watched = await sparrow.pack(data, { ...options, onFrame: (f) => frames.push(f), watching: () => true, onBest: (b) => bests.push(b) });
+  const plain = await sparrow.pack(data, options);
+  assert.ok(frames.length > 3, `frames (${frames.length})`);
+  assert.equal(most, 1, "one watched pass at a time");
+  assert.notEqual(firstWatched, (1 >>> 0), "the first pass isn't watched");
+  for (const f of frames) {
+    assert.ok(!f.layout.placements.some((p) => p.id.includes("#filled")) && !(f.part || "").includes("#filled"), "frames in the parts' own ids");
+  }
+  for (const b of bests) assert.deepEqual(checkLayout(data, b.layout).problems, []);
+  assert.deepEqual(watched.best.layout, plain.best.layout, "frames only look: the same best layout");
+  // watching() false: no frames
+  const none = [];
+  await sparrow.pack(data, { ...options, onFrame: (f) => none.push(f), watching: () => false });
+  assert.equal(none.length, 0);
 });
 
 for (const how of ["fillHoles", "openHoles"]) {

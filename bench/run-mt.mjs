@@ -1,5 +1,5 @@
 // node bench/run-mt.mjs <job.json> <svgnest|sparrow> [--workers N] [--seconds 60] [--at 5,10,30,60] [--seed 1] [--no-bound]
-// (--no-bound: passes are not told the best so far, so none stops early)
+// (--no-bound: passes are not told the best so far, so none stops early; --watch: frames from one pass at a time, at most one per --frame-ms ms)
 // Packs as a host would: one main thread and N - 1 helper threads (worker_threads, default: the cores - 1 in all), the
 // engine's tasks sent round them. Prints one JSON line: when each better layout came, and the best at each mark.
 import { readFileSync } from "node:fs";
@@ -34,12 +34,19 @@ let job = 0;
 const waiting = new Map();
 for (let i = 0; i < workers - 1; i++) {
   const w = new Worker(new URL("./task-thread.mjs", import.meta.url));
-  w.on("message", ({ id, result }) => { waiting.get(id)(result); waiting.delete(id); });
+  w.on("message", ({ id, result, frame }) => {
+    if (frame !== undefined) return framesOf.get(id)?.(frame);
+    framesOf.delete(id);
+    waiting.get(id)(result);
+    waiting.delete(id);
+  });
   helpers.push(w);
   load.push(0);
 }
-const run = (task, payload) => new Promise((done) => {
+const framesOf = new Map();
+const run = (task, payload, onFrame) => new Promise((done) => {
   const id = job++;
+  if (onFrame) framesOf.set(id, onFrame);
   const at = load.indexOf(Math.min(...load));     // the least busy helper
   load[at]++;
   waiting.set(id, (result) => { load[at]--; done(result); });
@@ -57,8 +64,10 @@ const onBest = (b) => {
   const inHoles = check.placed.filter((p) => check.placed.some((o) => o !== p && o.sheet === p.sheet && o.holes.some((h) => inside(p.outline[0], h)))).length;
   bests.push({ s: +elapsed().toFixed(2), inHoles, sheets: b.sheets, ok: !check.problems.length, missing: check.missing.reduce((n, m) => n + m.count, 0), used: use && +use.used.toFixed(3), covered: use && +use.covered.toFixed(3), efficiency: use && +use.efficiency.toFixed(3) });
 };
-let rejected = 0, cut = 0;
-const options = { noBound: rest.includes("--no-bound"), fillHoles: holes === "fill" && !opt("plan"), onProgress: (p) => { rejected = p.rejected; cut = p.cut || 0; }, openHoles: holes === "open", seed, quietMs: Infinity, shouldStop: () => elapsed() >= seconds, onBest, run: helpers.length ? run : undefined, helpers: helpers.length };
+let rejected = 0, cut = 0, frames = 0;
+// --watch: frames on all along, as the page's watch section open (counted, then dropped: the page's drawing isn't here)
+const watching = rest.includes("--watch");
+const options = { ...(watching ? { onFrame: () => { frames++; }, watching: () => true, frameMs: Number(opt("frame-ms", 0)) } : {}), noBound: rest.includes("--no-bound"), fillHoles: holes === "fill" && !opt("plan"), onProgress: (p) => { rejected = p.rejected; cut = p.cut || 0; }, openHoles: holes === "open", seed, quietMs: Infinity, shouldStop: () => elapsed() >= seconds, onBest, run: helpers.length ? run : undefined, helpers: helpers.length };
 const hard = setTimeout(() => finish("hard stop"), (seconds + 120) * 1000);
 let result;
 try {
@@ -70,7 +79,7 @@ function finish(note) {
   clearTimeout(hard);
   const at = marks.map((s) => ({ s, ...(bests.filter((b) => b.s <= s).at(-1) || { sheets: null }) }));
   const copies = original.parts.reduce((n, p) => n + p.copies, 0);
-  console.log(JSON.stringify({ job: file.split("/").pop().replace(".json", ""), engine, holes, workers, seed, parts: data.parts.length, copies, firstS: bests[0]?.s ?? null, rejected, cut, bound: !options.noBound, at, bests: bests.length, tries: result?.tries, endS: +elapsed().toFixed(1), ...(note ? { note } : {}) }));
+  console.log(JSON.stringify({ job: file.split("/").pop().replace(".json", ""), engine, holes, workers, seed, parts: data.parts.length, copies, firstS: bests[0]?.s ?? null, rejected, cut, bound: !options.noBound, watching, frames, at, bests: bests.length, tries: result?.tries, endS: +elapsed().toFixed(1), ...(note ? { note } : {}) }));
   for (const h of helpers) h.terminate();
   process.exit(0);
 }

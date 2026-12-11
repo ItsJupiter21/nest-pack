@@ -107,7 +107,12 @@ footer { padding-top: 1.6rem !important; padding-bottom: 2rem !important; font-s
 .nestview .k5 { stroke: var(--x); fill: color-mix(in srgb, var(--x) 25%, transparent); }
 /* Watch it work: the pass being worked out, parts that overlap while they are moved apart in red */
 #nest .watch { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
+#nestlive { margin-bottom: .8rem; }
+#nestlive summary { cursor: pointer; font-weight: 600; margin-bottom: .4rem; }
+#nestlive .row { align-items: center; gap: .6rem; flex-wrap: nowrap; }
+#nestlive .row .livestate { flex: 1; min-width: 0; margin: 0; }
 #nestlive .livestate { min-height: 1.4em; margin: 0 0 .4rem; }
+#nestlive .row + .view { margin-top: .4rem; }
 #nestlive .livestate.stuck { color: var(--bad); font-weight: 600; }
 #nestlive .livestate.ticker { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .nestview .part.hot { stroke: var(--bad); stroke-width: 3; fill: color-mix(in srgb, var(--bad) 35%, transparent); }

@@ -36,11 +36,6 @@
       <div class="row">
         <button type="button" class="button" id="nestgo">Nest</button>
         <label class="small watch"><input type="checkbox" id="nestholes" checked> Parts in holes</label>
-        <label class="small watch"><input type="checkbox" id="nestwatch"> Watch it work</label>
-        <select class="small" id="nestpace" aria-label="How to watch" hidden>
-          <option value="slow">slowed down</option>
-          <option value="live">live</option>
-        </select>
         <span class="small">Runs locally, might take a while.</span>
       </div>
       <p class="problem" id="nestproblem" role="alert" hidden></p>
@@ -55,11 +50,18 @@
           <button type="button" id="neststop">Stop</button>
         </div>
         <div class="body">
-          <div id="nestlive" hidden>
-            <p class="small livestate" id="nestlivestate" aria-live="off"></p>
+          <details id="nestlive">
+            <summary>Watch it work</summary>
+            <div class="row">
+              <select class="small" id="nestpace" aria-label="How to watch">
+                <option value="slow">slowed down</option>
+                <option value="live">live</option>
+              </select>
+              <p class="small livestate" id="nestlivestate" aria-live="off"></p>
+            </div>
             <figure class="view nestview live" id="nestliveview"></figure>
-            <p class="big">Best so far</p>
-          </div>
+          </details>
+          <p class="big" id="nestbestlabel" hidden>Best so far</p>
           <figure class="view nestview" id="nestview"></figure>
           <ul class="nestmissing" id="nestmissing" hidden></ul>
           <label class="big" for="nestout">Layout</label>

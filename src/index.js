@@ -25,23 +25,24 @@ export function canWatch() {
  * Packs a parsed export in web workers. Options:
  *   onBest({ layout, sheets, tries, tooBig }) for every better layout (each has passed checkLayout);
  *   onProgress({ tries, rejected }); quietMs: stop after this long without a better layout; seed: see README;
- *   onFrame({ pass, sheet, stage, part, layout }): watch it work (one worker, slower): every step of the pass being
- *     worked out, faster than the eye (play them back), parts overlapping while they are moved apart (not checked:
- *     never for Onshape); left out where canWatch() is false (then it packs as without it);
+ *   onFrame({ pass, sheet, stage, part, layout }): watch it work: every step of one pass at a time, faster than the
+ *     eye (play them back), parts overlapping while they are moved apart (not checked: never for Onshape). One helper
+ *     works out the watched pass while the others pack as they would, so it costs little (with no helper, every pass
+ *     is watched, one at a time). Left out where canWatch() is false (then it packs as without it);
+ *   watching: whether frames come from the start (default true when onFrame is given); watch(on) changes it;
  *   workers: how many workers in all (default: the cores; hosts that share the page should use fewer), helpers: the
  *     older way to say it (workers - 1);
  *   partsInHoles: put small parts in big parts' holes before packing (sparrow engine; SVGnest's packer ignores it):
  *     the holes are filled first and a part with parts in its holes is packed as one. Default false.
  *   createWorker: () => Worker, for hosts whose bundler builds workers itself: a Worker of nest-pack's one worker file
  *     ("nest-pack/worker"). Default: that file, next to this one.
- * Gives { stop(), done }: done resolves with the last best ({ layout, sheets, tooBig, tries, stopped, none }) when the
+ * Gives { stop(), watch(on), done }: done resolves with the last best ({ layout, sheets, tooBig, tries, stopped, none }) when the
  * packing stops by itself or stop() is called, and rejects when a worker breaks the run.
  */
-export function startNesting(data, { onBest, onProgress, onFrame, quietMs, seed, workers, helpers, createWorker, partsInHoles } = {}) {
+export function startNesting(data, { onBest, onProgress, onFrame, watching = true, quietMs, seed, workers, helpers, createWorker, partsInHoles } = {}) {
   const cores = (typeof navigator !== "undefined" && navigator.hardwareConcurrency) || 4;
-  // (watching it work runs one pass at a time, in one worker, so its frames come in order)
   if (onFrame && !canWatch()) onFrame = undefined;
-  const total = onFrame ? 1 : workers ?? (helpers !== undefined ? helpers + 1 : Math.max(2, cores));
+  const total = workers ?? (helpers !== undefined ? helpers + 1 : Math.max(2, cores));
   const count = Math.max(0, Math.floor(total) - 1);
   const make = createWorker || (() => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }));
   const main = make();
@@ -81,9 +82,13 @@ export function startNesting(data, { onBest, onProgress, onFrame, quietMs, seed,
     end();
     fail(new Error(event.message || "The packing worker failed"));
   };
-  main.postMessage({ role: "main", data, quietMs, seed, ports, watch: !!onFrame, partsInHoles: !!partsInHoles }, ports);
+  main.postMessage({ role: "main", data, quietMs, seed, ports, frames: !!onFrame, watch: !!onFrame && !!watching, partsInHoles: !!partsInHoles }, ports);
   return {
     done,
+    /** Frames (onFrame) on or off from the next pass sent; nothing without onFrame. */
+    watch(on) {
+      if (onFrame) main.postMessage({ type: "watch", on: !!on });
+    },
     stop() {
       end();
       finish({ layout: best ? best.layout : null, sheets: best ? best.sheets : 0, tooBig, tries, stopped: true, none: false });

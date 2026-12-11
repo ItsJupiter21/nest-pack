@@ -104,8 +104,11 @@ const run = startNesting(data, { onBest: ({ layout, sheets }) => show(layout), q
   worker file, `nest-pack/worker`. Without it, nest-pack starts that file from next to `index.js`.
   `partsInHoles: true` puts small parts in big parts' holes first (see Parts in holes above; default false). The page
   ticks it by default.
-- `onFrame(frame)` (an option of `startNesting`): watch it work. It runs one worker, so it finds layouts more slowly, and
-  sends every step of the pass being worked out, faster than the eye (the page plays them back at its own pace):
+- `onFrame(frame)` (an option of `startNesting`): watch it work. One helper works out the watched pass while the others
+  pack as they would (never the first pass: it gives the first layout), so it costs little; with no helper, every pass
+  is watched, one at a time. `watching` (default true) says whether frames come from the start, and the run's
+  `watch(on)` turns them on and off from the next pass sent. It sends every step of one pass at a time, faster than
+  the eye (the page plays them back at its own pace):
   `{ pass, sheet, stage, part, layout }`. `stage` is
   `place` (copies put where they fit), `push` (a copy pushed in while sparrow's separator moves the others aside),
   `gave up` (the push failed: that copy waits for a later sheet) or `press` (the last sheet pressed towards x = 0);

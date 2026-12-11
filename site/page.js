@@ -6,11 +6,11 @@ const $ = (id) => document.getElementById(id);
 
 // #nest=<export> (the Link box in Nest's External tab) fills in the export and starts nesting. The address then goes
 // back to the plain page, so a reload or a bookmark does not carry the parts. #demo loads the demo, and stays; #watch
-// loads it with Watch it work on.
+// loads it with Watch it work open.
 function fromHash() {
   const hash = location.hash;
   if (hash === "#demo") { loadDemo(); return; }
-  if (hash === "#watch") { $("nestwatch").checked = true; showPace(); loadDemo(); return; }
+  if (hash === "#watch") { $("nestlive").open = true; loadDemo(); return; }
   if (!hash.startsWith("#nest=")) return;
   history.replaceState(null, "", location.pathname + location.search);
   let text = hash.slice("#nest=".length);
@@ -43,7 +43,6 @@ function stopNesting() {
   liveOn = false;
   liveQueue = [];
   latest = null;
-  $("nestlive").hidden = true;
 }
 
 // ---------------------------------------------------------------- watch it work
@@ -127,6 +126,7 @@ function drawLatest() {
 }
 
 function onFrame(frame) {
+  if (!$("nestlive").open) return;     // (closed: the watched pass still running is not drawn)
   if ($("nestpace").value === "live") {
     latest = frame;
     liveQueue = [];
@@ -220,14 +220,16 @@ function start() {
   $("nestcopy").disabled = true;
   $("nestmissing").hidden = true;
   $("nestcard").hidden = false;
-  const wanted = $("nestwatch").checked;
-  const watching = wanted && canWatch();
-  $("nestlive").hidden = !wanted;
-  $("nestliveview").hidden = !watching;
+  // Watch it work: a section, closed at first. Frames come from one helper's passes only while it is open (the others
+  // pack as they would), so it can be opened and closed as it runs.
+  const can = canWatch();
+  $("nestlive").hidden = false;
+  $("nestliveview").hidden = !can;
+  $("nestpace").hidden = !can;
   $("nestliveview").innerHTML = "";
-  $("nestlivestate").textContent = watching ? "Starting..." : wanted
-    ? "Watching needs WebAssembly, which is off in this browser: it packs without it (SVGnest's method, slower), unwatched." : "";
-  liveOn = watching;
+  $("nestlivestate").textContent = can ? "Starting..."
+    : "Watching needs WebAssembly, which is off in this browser: it packs without it (SVGnest's method, slower), unwatched.";
+  liveOn = can;
   liveQueue = [];
   latest = null;
   playingPass = -1;
@@ -240,8 +242,7 @@ function start() {
     partsInHoles: $("nestholes").checked,
     onBest: (b) => { best = b; tries = b.tries; showBest(); showState(); },
     onProgress: (p) => { tries = p.tries; },
-    // (watching runs one worker, one try at a time: slower, but every move can be seen)
-    ...(watching ? { onFrame } : {}),
+    ...(can ? { onFrame, watching: $("nestlive").open } : {}),
   });
   nesting = run;
   run.done.then((result) => {
@@ -277,10 +278,15 @@ async function loadDemo() {
   start();
 }
 $("nestdemo").addEventListener("click", loadDemo);
-// the pace is a choice only while watching
-function showPace() { $("nestpace").hidden = !$("nestwatch").checked; }
-$("nestwatch").addEventListener("change", showPace);
-showPace();
+// Watch it work, opened or closed: frames from the next pass on, or none; "Best so far" names the other view while open.
+function watchToggled() {
+  const open = $("nestlive").open;
+  $("nestbestlabel").hidden = !open;
+  if (nesting) nesting.watch(open);
+  if (!open) { liveQueue = []; latest = null; playingPass = -1; }
+}
+$("nestlive").addEventListener("toggle", watchToggled);
+watchToggled();
 $("neststop").addEventListener("click", () => {
   stopNesting();
   ended = "Stopped.";

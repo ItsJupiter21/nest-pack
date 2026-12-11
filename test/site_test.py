@@ -227,6 +227,23 @@ async def steps(browser, url, export, seconds):
     state = await browser.js("document.getElementById('nestlivestate').textContent")
     yield f"#watch shows it working ({state[:60]!r})", seen is True and "WebAssembly" not in state
     await browser.js("(() => { document.getElementById('neststop').click(); return true; })()")
+    # Watch it work opened and closed while it runs: frames come once it is open, and stop being drawn once closed.
+    await browser.go("about:blank")
+    await browser.open_link(url)
+    await wait_for(browser, "document.readyState === 'complete'", 30)
+    await asyncio.sleep(.5)
+    await browser.js("(() => { document.getElementById('nestdemo').click(); return true; })()")
+    await wait_for(browser, "document.getElementById('nestout').value.length > 0", 60)
+    closed = await browser.js("!document.getElementById('nestlive').open && !document.querySelector('#nestliveview svg')")
+    await browser.js("(() => { document.getElementById('nestlive').open = true; return true; })()")
+    opened = await wait_for(browser, "!!document.querySelector('#nestliveview svg')", 60)
+    await browser.js("(() => { document.getElementById('nestlive').open = false; return true; })()")
+    await asyncio.sleep(.5)
+    before = await browser.js("document.getElementById('nestliveview').innerHTML.length + ':' + document.getElementById('nestlivestate').textContent")
+    await asyncio.sleep(1.5)
+    after = await browser.js("document.getElementById('nestliveview').innerHTML.length + ':' + document.getElementById('nestlivestate').textContent")
+    yield "Watch it work: closed draws nothing, opened mid-run shows frames, closed again stops", closed is True and opened is True and before == after
+    await browser.js("(() => { document.getElementById('neststop').click(); return true; })()")
     await browser.js("(() => { location.hash = '#nest=%E0%A4%A'; return true; })()")      # the same page: hashchange
     await asyncio.sleep(.5)
     yield "a broken Link: a message", await browser.js(
