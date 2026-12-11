@@ -214,6 +214,8 @@ export function nestFlat(context is Context, item is map) returns map
             return { "error" : "needs a grain edge that lies flat" };
         angles = [nestAngle(grain, x, y, 180)];
     }
+    else if (item.asDrawn == true)
+        return nestFlatAt(context, body, up, x, y, 0);
     else
         angles = nestAngles(context, body, up, x, y);
 
@@ -250,6 +252,17 @@ export function nestFlat(context is Context, item is map) returns map
         }
     }
     return { "transform" : best.transform, "w" : nestUmUp(best.w * meter), "h" : nestUmUp(best.h * meter), "t" : nestUm(best.t * meter) };
+}
+
+// The part as it lies in its Part Studio, turned `angle` degrees: for a layout tool that packs outlines and turns the parts
+// itself (Sheet layout). The box of least area only helps a packer of boxes (Nest's own): for outlines it can turn a plate
+// so that it fits the sheet only on the slant (a turret plate drawn square on came out at 39°: 633 × 609 for 800 × 496).
+function nestFlatAt(context is Context, body is Query, up is Vector, x is Vector, y is Vector, angle is number) returns map
+{
+    const cs = coordSystem(vector(0, 0, 0) * meter, x * cos(angle * degree) + y * sin(angle * degree), up);
+    const bb = evBox3d(context, { "topology" : body, "cSys" : cs, "tight" : true });
+    const d = (bb.maxCorner - bb.minCorner) / meter;
+    return { "transform" : transform(-bb.minCorner) * fromWorld(cs), "w" : nestUmUp(d[0] * meter), "h" : nestUmUp(d[1] * meter), "t" : nestUm(d[2] * meter) };
 }
 
 // True when a comes first: the first entry that differs by more than its tolerance decides.

@@ -1155,6 +1155,18 @@ export function sheet()
         check(runExternal(c, newId() + "g", e) == "", "settings: the same settings pass");
     }
 
+    // Sheet layout: a part goes out as it lies in its Part Studio (the layout tool turns it). A bar on the slant: its box of
+    // least area lies along it (500 × 60), as drawn it is 500 × 300. Nest's own packer of boxes still turns it to the least.
+    {
+        const c = newContext();
+        const bar = prism(c, newId() + "bar", [[0, 0], [100, 0], [500, 300], [400, 300]], 6, [], identityTransform());
+        check(runSheet(c, newId() + "s", sheetBase([item(bar, 1)])) == "", "as drawn: Sheet layout runs");
+        const p = sheetExport(c).parsed.parts[0];
+        check(abs(p.w - 500) < 0.01 && abs(p.h - 300) < 0.01, "as drawn: Sheet layout exports the part as it lies, not turned to its box of least area");
+        const least = nestFlat(c, item(bar, 1));
+        check(abs(min(least.w, least.h) - 60000) < 10, "as drawn: Nest's own packer still turns it to its box of least area");
+    }
+
     // Sheet layout: the export is on the parts after every rebuild, no button.
     const scene = function(c) { const t = extScene(c); return { "t" : t, "d" : sheetBase([item(t[0], 1), item(t[1], 1), item(t[2], 3)]) }; };
     const at = function(id, copy, x, y, check) { return "{\"id\":\"" ~ id ~ "\",\"copy\":" ~ copy ~ ",\"x\":" ~ x ~ ",\"y\":" ~ y ~ ",\"check\":\"" ~ check ~ "\"}"; };
@@ -1224,14 +1236,24 @@ export function sheet()
             "sheet layout: a hole moved, same area: changed, exported again (" ~ got ~ ")");
     }
     {
-        // The side plate turned and moved in its own place after the export: rounding is not a change.
+        // The side plate moved in its own place after the export: rounding is not a change.
         const c = newContext();
         var s = scene(c);
-        opTransform(c, newId() + "turn", { "bodies" : s.t[0], "transform" : transform(vector(13, -7, 3) * MM) *
-                        rotationAround(line(vector(0, 0, 0) * MM, vector(0, 0, 1)), 37 * degree) });
+        opTransform(c, newId() + "move", { "bodies" : s.t[0], "transform" : transform(vector(13, -7, 3) * MM) });
         s.d.layout = "{\"placements\":[" ~ at("1", 0, 20, 100, checks["1"]) ~ "]}";
         const warning = runSheet(c, newId() + "s", s.d);
-        check(!match(warning, ".*[Cc]hanged.*").hasMatch, "sheet layout: a part turned and moved upstream still matches its check (" ~ warning ~ ")");
+        check(!match(warning, ".*[Cc]hanged.*").hasMatch, "sheet layout: a part moved upstream still matches its check (" ~ warning ~ ")");
+    }
+    {
+        // Turned in its own place: it goes out as it lies now (Sheet layout exports parts as drawn), so its layout is
+        // made again rather than placing it turned.
+        const c = newContext();
+        var s = scene(c);
+        opTransform(c, newId() + "turn", { "bodies" : s.t[0], "transform" : rotationAround(line(vector(0, 0, 0) * MM, vector(0, 0, 1)), 37 * degree) });
+        s.d.layout = "{\"placements\":[" ~ at("1", 0, 20, 100, checks["1"]) ~ "]}";
+        const got = runSheet(c, newId() + "s", s.d);
+        check(match(got, ".*[Cc]hanged since the layout was made: part 1.*").hasMatch && sheetExport(c).parsed != undefined,
+            "sheet layout: a part turned upstream is a change, exported again (" ~ got ~ ")");
     }
     {
         // Half a turn upstream, every part laid out: still no export.

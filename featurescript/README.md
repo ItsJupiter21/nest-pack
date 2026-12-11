@@ -99,7 +99,10 @@ Exported (`forTool`, or the Sheet layout attribute):
 
 - `settings`: as set in the dialog. `distance` is the smallest gap between parts. Parts keep `margin` from the sheet's
   edges. `grain` is the way the sheet's grain runs.
-- `outline`: the part seen from above, lying flat with its box's low corner at (0, 0), counterclockwise. It is a flat
+- `outline`: the part seen from above, lying flat with its box's low corner at (0, 0), counterclockwise. Sheet layout
+  exports each part turned as it lies in its Part Studio (along its grain when it keeps one): the layout tool turns the
+  parts itself. (Nest's own packer packs boxes, so it turns each part to its box of least area first; for outlines that
+  can turn a plate so it only fits the sheet on the slant.) It is a flat
   list of x, y, edge triples. Each triple starts a piece that runs to the next triple's point (the last one back to the
   first; a loop of one triple runs back to its own point). `edge` is one of:
   - `0`: a straight piece.

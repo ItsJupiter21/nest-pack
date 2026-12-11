@@ -54,7 +54,7 @@ export const sheetLayout = defineFeature(function(context is Context, id is Id, 
         definition.layout is string;
     }
     {
-        const parts = nestParts(context, definition);
+        const parts = nestParts(context, definition, true);
         var ids = [];
         for (var i = 0; i < size(parts); i += 1)
             ids = append(ids, "" ~ (i + 1));

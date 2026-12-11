@@ -128,7 +128,7 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         }
     }
     {
-        const parts = nestParts(context, definition);
+        const parts = nestParts(context, definition, false);
         if (definition.runner == NestRunner.EXTERNAL)
         {
             if (definition.forTool == "" && size(definition.exported) > 0 && definition.layout == "")

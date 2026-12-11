@@ -8,8 +8,9 @@ import(path : "fa137f22fde09fba9b9e6cf2", version : "2cb551d6c548101d90955041");
 
 // ---- placing stored placements (both tabs) ----
 
-// Every picked part, how it lies flat, and room for where its copies go. Throws for bad picks.
-export function nestParts(context is Context, definition is map) returns array
+// Every picked part, how it lies flat, and room for where its copies go. Throws for bad picks. asDrawn: each part as it lies
+// in its Part Studio (Sheet layout: the layout tool turns them), else turned to its box of least area (Nest's own packer).
+export function nestParts(context is Context, definition is map, asDrawn is boolean) returns array
 {
     var parts = [];
     var bodies = [];
@@ -19,7 +20,7 @@ export function nestParts(context is Context, definition is map) returns array
         const body = evaluateQuery(context, item.part)[0];
         if (isIn(body, bodies))
             throw regenError("A part is listed twice. Use Copies instead.", ["items"], body);
-        const flat = nestFlat(context, item);
+        const flat = nestFlat(context, mergeMaps(item, { "asDrawn" : asDrawn }));
         if (flat.error != undefined)
             throw regenError("The highlighted part " ~ flat.error ~ ".", ["items"], body);
         if (definition.pick == NestPick.THICKNESS && abs(flat.t - nestUm(definition.thickness)) > NEST_SAME_THICKNESS)
