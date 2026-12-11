@@ -136,18 +136,19 @@ test("fill: a filled part turns as freely as its host (a plate that only fits on
   assert.equal(host.up, "fixed");
 });
 
-test("fillHoles with helpers: the job as it is packs while a helper fills the holes, then the filled job; every layout checked", async () => {
+test("fillHoles with helpers: a helper fills the holes first, alone, then the filled job packs; every layout checked", async () => {
   const data = job();
   const order = [];
   // helpers that answer later, as workers do; the fill a little later than a pass
-  const run = (task, payload) => new Promise((done) => setTimeout(() => { order.push(task); done(engineTasks[task](payload)); }, task === "fill" ? 30 : 5));
+  const run = (task, payload) => { order.push(`${task} out`); return new Promise((done) => setTimeout(() => { order.push(task); done(engineTasks[task](payload)); }, task === "fill" ? 30 : 5)); };
   const bests = [];
   const result = await sparrow.pack(data, { maxTries: 6, seed: 1, fillHoles: true, run, helpers: 3, onBest: (b) => bests.push(b) });
-  assert.ok(order.indexOf("solve") < order.indexOf("fill"), "a pass came back before the fill");
+  assert.equal(order[0], "fill out");
+  assert.equal(order[1], "fill", "nothing else runs while the fill works");
   assert.ok(bests.length && result.best);
   for (const b of bests) assert.deepEqual(checkLayout(data, b.layout).problems, []);
   assert.deepEqual(checkLayout(data, result.best.layout).missing, []);
-  assert.ok(order.lastIndexOf("solve") > order.indexOf("fill"), "passes after the fill (the filled job)");
+  assert.ok(order.indexOf("solve") > order.indexOf("fill"), "passes after the fill (the filled job)");
 });
 
 test("watching with helpers: the fill first, then one pass at a time (never the first), frames in the parts' own ids, the layouts as without", async () => {

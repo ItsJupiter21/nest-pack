@@ -56,7 +56,8 @@ page always runs this version of nest-pack.
   tried at quarter turns, and every fourth pass in 45° steps; a part whose box fits the sheet at no quarter turn also
   gets the angle where it fits best (to 0.5°), in every pass, so a plate that only fits on the slant still goes on.
 - **Parts in holes** (sparrow engine; `startNesting`'s `partsInHoles`, the engine's `pack(data, { fillHoles: true })`): before
-  packing, the holes a part could go in are filled (`holesPlan`, the engine's `fill`): the parts with the smallest
+  packing, the holes a part could go in are filled (`holesPlan`, the engine's `fill`; on a helper, alone, as passes
+  beside it only slowed it down): the parts with the smallest
   holes first, each hole a container of its own (shrunk by half the distance), and the biggest part that finds a clear
   spot goes in (sparrow's placement search; where it finds none, a second try that slides an overlapping part into a
   gap, for tight fits such as laser cutting's), again until none does; a part filled so can then go in a bigger part's
@@ -115,8 +116,8 @@ const run = startNesting(data, { onBest: ({ layout, sheets }) => show(layout), q
   `{ pass, sheet, stage, part, layout }`. `stage` is
   `place` (copies put where they fit), `push` (a copy pushed in while sparrow's separator moves the others aside),
   `gave up` (the push failed: that copy waits for a later sheet) or `press` (the last sheet pressed towards x = 0);
-  `part` is the id being pushed in. With parts in holes, the fill comes first when it is watched from the start (the job's
-  own passes are not watched meanwhile): stage `fill` (`part` went in a hole) or `full` (no room left for it), with
+  `part` is the id being pushed in. With parts in holes, the fill comes first, watched when watching is on from the start:
+  stage `fill` (`part` went in a hole) or `full` (no room left for it), with
   `host`, `copy` and `inside` (how many are in it so far), the layout being that host copy on the first sheet with what
   is in its holes. Parts overlap in a frame while they are moved apart, so frames are for showing
   only: they are not checked, and never a layout for Onshape. The page's "Watch it work" uses it. Only the sparrow

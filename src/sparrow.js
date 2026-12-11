@@ -196,29 +196,17 @@ export async function pack(data, options = {}) {
     best = { score: s, layout, sheets: b.sheets, bound: boundOf(data, check.placed, b.sheets, s) };
     onBest({ ...b, layout, tooBig });
   };
-  // With helpers, one works out the fill while the others pack the job as it is, so the first layout comes as soon as
-  // without parts in holes; the filled job's passes then run as they would have (its tries numbered on from these).
-  let plan, tries = 0, from = 0;
+  // The fill first, alone (on a helper, when there are any), then the filled job. Passes of the job as it is alongside
+  // the fill took the cores from it and gave only layouts the filled job soon beat: on 160 plates every layout came 3–7 s
+  // sooner without them, the first (already the filled job's) about 4 s later.
+  const tries = 0, from = 0;
   // Watching: the fill is shown while it works (each part going in, as a layout of the host with its holes' contents)
-  // when it is watched from the start; the job's own passes are not watched meanwhile.
+  // when it is watched from the start.
   const fillFrames = onFrame && (options.watching ? options.watching() : true) ? (f) => onFrame(fillFrame(data, f)) : null;
-  if (options.run && options.helpers > 1) {
-    let planned = false;
-    options.run("fill", fillFrames ? { ...data, watch: true } : data, fillFrames || undefined).then((p) => { plan = p; planned = true; });
-    const first = await packAll(data, {
-      // (two passes at most at a time: the other helpers are free for the filled job the moment the fill is in)
-      ...options, quietMs: Infinity, bound: () => best?.bound, quick: true, helpers: Math.min(2, options.helpers - 1),
-      onBest: (b) => offer(b, b.layout, b.tooBig),
-      shouldStop: () => planned || shouldStop(),
-      // (a watched pass of this job may still be running once the filled job starts: its frames stop then)
-      ...(onFrame && !fillFrames ? { onFrame: (f) => { if (!planned) onFrame(f); } } : { onFrame: undefined }),
-    });
-    if (first.none || !planned) return first;     // (nothing fits, or stopped)
-    tries = first.tries;
-    from = first.sent;
-  } else {
-    plan = holesPlan(data, fillFrames ? { onFrame: fillFrames } : {});
-  }
+  const plan = options.run
+    ? await options.run("fill", fillFrames ? { ...data, watch: true } : data, fillFrames || undefined)
+    : holesPlan(data, fillFrames ? { onFrame: fillFrames } : {});
+  if (shouldStop()) return { best: null, tries: 0, tooBig: [], none: false };
   const progress = (p) => onProgress({ ...p, tries: p.tries + tries });
   if (!plan.length) {
     // nothing goes in a hole: the job as it is, on from the passes already done
