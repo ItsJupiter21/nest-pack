@@ -175,7 +175,7 @@ export async function pack(data, options = {}) {
 /** Which parts go in which parts' holes: the engine's fill, as a plan for applyFill ([] when none fit). */
 export function holesPlan(data, options) {
   if (!ready()) throw new Error("nest-pack: the sparrow engine can't run here");
-  return planOf(data, JSON.parse(fill_json(JSON.stringify(fillRequest(data, { poles: FILL_POLES, ...options })))));
+  return planOf(data, JSON.parse(fill_json(JSON.stringify(fillRequest(data, { poles: FILL_POLES, smallFirst: true, ...options })))));
 }
 
 async function packAll(data, options = {}) {

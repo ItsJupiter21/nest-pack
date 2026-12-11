@@ -7,6 +7,8 @@ import * as sparrow from "../src/sparrow.js";
 import { applyFill } from "../src/holes.js";
 import { checkLayout } from "../src/check.js";
 import { exportOf, lPart, parsed, rationalDisc } from "./helpers.js";
+import { allowedAngles } from "../src/format.js";
+import { cases } from "./holes-cases.js";
 
 /** A 300 mm square frame with a 200 mm square hole: room for a few small parts. */
 const frame = (extra = {}) => ({
@@ -79,6 +81,37 @@ test("fill: a part in a part in a hole (the ring in the frame, a disc in the rin
     }
   }
 });
+
+// The synthetic jobs: smallest holes first gets what a good fill gets; either order's plan passes the check.
+for (const c of cases()) {
+  test(`fill on the "${c.name}" job: ${c.ideal.inHoles} parts in holes, ${c.ideal.depth} deep, right however the hosts lie`, () => {
+    const data = parsed(c.data);
+    for (const smallFirst of [true, false]) {
+      const plan = sparrow.holesPlan(data, { smallFirst });
+      const filled = applyFill(data, plan);
+      let depth = 0;
+      const walk = (cs, d) => { for (const x of cs) { depth = Math.max(depth, d); assert.ok(!c.ideal.never?.includes(x.id), `${x.id} in a hole`); walk(x.contents || [], d + 1); } };
+      for (const f of plan) walk(f.contents, 1);
+      if (smallFirst) {
+        assert.equal(filled.moved, c.ideal.inHoles);
+        assert.equal(depth, c.ideal.depth);
+      }
+      const big = { ...data, settings: { ...data.settings, sheet: { width: 20000, height: 20000, margin: 0 } } };
+      for (const turn of [0, 1, 2, 3]) {
+        for (const flip of [false, true]) {
+          let n = 0;
+          const placements = filled.data.parts.flatMap((p) => Array.from({ length: p.copies }, (_, k) => {
+            const angles = allowedAngles(p);
+            return { id: p.id, copy: k, sheet: 0, x: 2000 * (n % 9) + 1000, y: 2000 * Math.floor(n++ / 9) + 1000, angle: angles[turn % angles.length], check: p.check, ...(flip && p.up === "any" ? { flip: true } : {}) };
+          }));
+          const check = checkLayout(big, filled.expand({ settings: big.settings, placements }));
+          assert.deepEqual(check.problems, [], `${smallFirst ? "small" : "big"} first, turn ${turn}${flip ? ", turned over" : ""}`);
+          assert.deepEqual(check.missing, []);
+        }
+      }
+    }
+  });
+}
 
 for (const how of ["fillHoles", "openHoles"]) {
   test(`sparrow with ${how}: every layout passes the check, every copy placed, some in the hole`, async () => {

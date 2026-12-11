@@ -54,11 +54,12 @@ page always runs this version of nest-pack.
   holding the part; jagua-rs grows each by half the distance (plus 5 µm). Parts are read in once per worker, so later
   passes are quick (on 160 robot plates: about 6 s to read them in, 0.3 s for a quick pass).
 - **Parts in holes** (sparrow engine; `startNesting`'s `partsInHoles`, the engine's `pack(data, { fillHoles: true })`): before
-  packing, the holes a part could go in are filled (`holesPlan`, the engine's `fill`): each big part's holes, the
-  biggest first, are containers of their own (shrunk by half the distance), and the biggest part that finds a clear
-  spot goes in (sparrow's placement search), again until none does; the holes of what went in are filled the same way
-  (a part in a part in a hole, 3 deep at most). A part with parts in its holes is then packed as
-  one; the layout comes back with the contents placed with it, and is checked again. Only parts at quarter turns go
+  packing, the holes a part could go in are filled (`holesPlan`, the engine's `fill`): the parts with the smallest
+  holes first, each hole a container of its own (shrunk by half the distance), and the biggest part that finds a clear
+  spot goes in (sparrow's placement search), again until none does; a part filled so can then go in a bigger part's
+  hole with what is in it, so parts nest as deep as their holes allow (`smallFirst: false`: the biggest parts first,
+  and the holes of what went in filled after, 3 deep). Synthetic jobs with known answers: test/holes-cases.js,
+  `node bench/holes-cases.mjs`. A part with parts in its holes is then packed as one; the layout comes back with the contents placed with it, and is checked again. Only parts at quarter turns go
   in or hold others (their angles stay right whichever way the host turns), and only parts whose box fits a hole are
   read in for it. On 160 robot plates: 15 parts in 8 parts' holes (a small gear in a big gear in a plate's ring), the
   fill about 3–5 s on one thread.

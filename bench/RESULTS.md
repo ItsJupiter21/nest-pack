@@ -112,3 +112,14 @@ Fill order (2026-12-11), the fill alone on plates-160, seeds 1–3, one thread n
 of what went in filled after (3 deep): 15, 15, 15 parts in holes, 0.162, 0.160, 0.161 m² of parts; smallest holes
 first, each filled part then going in bigger holes with what is in it (`small_first`): 14, 14, 16 parts,
 0.161, 0.163, 0.165 m². The same within the seeds' spread; 2.2–2.6 s either way.
+
+Synthetic parts-in-holes jobs (`node bench/holes-cases.mjs`, test/holes-cases.js), seeds 1–3, parts in holes / ideal:
+
+| job | biggest first | smallest holes first |
+|---|---|---|
+| rings (6 nested rings, 2 core discs) | 6/7, 3 deep (the depth limit) | 7/7, 6 deep |
+| lightened (6 plates × 8 triangular cut-outs, 40 gussets) | 40/40 | 40/40 |
+| tight (squares with 0.25 mm to spare) | 4/4 | 4/4 |
+| mixed (no turning over, a grain part kept out) | 8/8 | 8/8 |
+
+Every plan passes the check at every host angle, turned over or not. Smallest holes first is the default since.
