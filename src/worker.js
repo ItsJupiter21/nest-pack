@@ -11,12 +11,14 @@ let ports = [];
 const jobs = new Map();
 let nextJob = 0;
 
-// Jobs go round the helpers; a broken helper's share goes to the others.
+// Jobs go to the least busy helper; a broken helper's share goes to the others.
 function run(task, payload) {
   const live = ports.filter(Boolean);
   if (!live.length) return Promise.resolve(engine.tasks[task](payload));
   const job = nextJob++;
-  const at = ports.indexOf(live[job % live.length]);
+  // the helper with the fewest jobs waiting
+  const load = (i) => [...jobs.values()].filter((w) => w.at === i).length;
+  const at = live.map((p) => ports.indexOf(p)).reduce((a, b) => (load(b) < load(a) ? b : a));
   return new Promise((done) => {
     jobs.set(job, { task, payload, done, at });
     ports[at].postMessage({ job, task, payload });

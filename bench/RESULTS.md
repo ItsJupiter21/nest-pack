@@ -133,3 +133,19 @@ spots, so a part never slides into a gap narrower than its samples hit. Now the 
 spot is found a second try (100 samples) scores overlapping spots by how much they overlap: 12/12 and 14/14, 14 deep.
 On plates-160 that puts 16 parts in holes every seed (14, 14, 15 before), the fill 1.9 s native one thread (1.5 s
 before), 7.3 s in wasm on the Thinkpad (5.4 s).
+
+Sooner and more passes (2026-12-11), plates-160 with fillHoles, Flow, 8 threads (`run-mt.mjs --holes fill --workers 8
+--seconds 90`), old (fill first, passes taken and sent strictly in order) and new run side by side, seeds 1–3:
+
+| seed | first layout | passes in 90 s | best at 90 s |
+|---|---|---|---|
+| 1 | 8.2 → 5.1 s | 33 → 65 | 9 sheets, last 9.6 % → 8 sheets (at 72 s) |
+| 2 | 8.6 → 5.2 s | 32 → 58 | 8 sheets at 66 s → at 50 s |
+| 3 | 8.3 → 5.3 s | 33 → 57 | 9 sheets, last 9.1 % → 8.8 % |
+
+Three changes: the fill runs on a helper while at most two light passes pack the job as it is (the first layout as
+soon as without parts in holes); a new pass is sent as soon as any helper is free, to the least busy one (one long pass
+no longer leaves the others idle; answers are still taken in order); and each pass is told the best so far and stops
+once the copies it has left need more area than that layout has left (its full sheets and its last one up to its
+rightmost part): 26–35 passes cut per run, never one that could have won. On the page (headless Chromium, the
+Thinkpad), the first layout 17–19 s → 10–11 s.

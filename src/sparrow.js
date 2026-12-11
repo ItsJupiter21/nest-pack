@@ -153,23 +153,50 @@ export async function pack(data, options = {}) {
   // Parts in holes: the holes are filled first (the engine's fill), each filled part is packed as one, and every
   // layout is given back for the export as it is, the contents placed with their hosts and checked once more.
   if (!ready()) throw new Error("nest-pack: the sparrow engine can't run here");
-  const plan = holesPlan(data);
-  if (!plan.length) return packAll(data, options);
+  const { onBest = () => {}, onFrame, onProgress = () => {}, shouldStop = () => false } = options;
+  let best = null;           // the best so far, of either job: { score, layout, sheets }
+  const offer = (b, layout, tooBig) => {
+    const check = checkLayout(data, layout);
+    if (check.problems.length) return console.warn("nest-pack: a layout with parts in holes failed the check");
+    const s = score(data, layout, check.placed, b.sheets);
+    if (best && !better(s, best.score)) return;
+    best = { score: s, layout, sheets: b.sheets, bound: boundOf(data, check.placed, b.sheets, s) };
+    onBest({ ...b, layout, tooBig });
+  };
+  // With helpers (and not watching), one works out the fill while the others pack the job as it is, so the first
+  // layout comes as soon as without parts in holes; the filled job's passes then run as they would have.
+  let plan, tries = 0, from = 0;
+  if (options.run && options.helpers > 1 && !onFrame) {
+    let planned = false;
+    options.run("fill", data).then((p) => { plan = p; planned = true; });
+    const first = await packAll(data, {
+      // (two passes at most at a time: the other helpers are free for the filled job the moment the fill is in)
+      ...options, quietMs: Infinity, bound: () => best?.bound, quick: true, helpers: Math.min(2, options.helpers - 1),
+      onBest: (b) => offer(b, b.layout, b.tooBig),
+      shouldStop: () => planned || shouldStop(),
+    });
+    if (first.none || !planned) return first;     // (nothing fits, or stopped)
+    tries = first.tries;
+    from = first.sent;
+  } else {
+    plan = holesPlan(data);
+  }
+  const progress = (p) => onProgress({ ...p, tries: p.tries + tries });
+  if (!plan.length) {
+    // nothing goes in a hole: the job as it is, on from the passes already done
+    const rest = await packAll(data, { ...options, from, bound: () => best?.bound, onProgress: progress, onBest: (b) => offer(b, b.layout, b.tooBig) });
+    return { ...rest, tries: rest.tries + tries, best: best && { layout: best.layout, sheets: best.sheets } };
+  }
   const filled = applyFill(data, plan);
   const host = (id) => id.replace(/#filled\d+$/, "");
-  const { onBest = () => {}, onFrame } = options;
-  let best = null;
   const result = await packAll(filled.data, {
     ...options,
-    onBest: (b) => {
-      const layout = filled.expand(b.layout);
-      if (checkLayout(data, layout).problems.length) return console.warn("nest-pack: a layout with parts in holes failed the check");
-      best = { ...b, layout };
-      onBest({ ...b, layout, tooBig: [...new Set(b.tooBig.map(host))] });
-    },
+    bound: () => best?.bound,
+    onProgress: progress,
+    onBest: (b) => offer(b, filled.expand(b.layout), [...new Set(b.tooBig.map(host))]),
     ...(onFrame ? { onFrame: (f) => onFrame({ ...f, part: f.part && host(f.part), layout: filled.expand(f.layout) }) } : {}),
   });
-  return { ...result, tooBig: [...new Set(result.tooBig.map(host))], best: best && { ...result.best, layout: best.layout, sheets: best.sheets } };
+  return { ...result, tries: result.tries + tries, tooBig: [...new Set(result.tooBig.map(host))], best: best && { layout: best.layout, sheets: best.sheets } };
 }
 
 /** Which parts go in which parts' holes: the engine's fill, as a plan for applyFill ([] when none fit). */
@@ -193,31 +220,54 @@ async function packAll(data, options = {}) {
     return turns.get(step);
   };
   let best = null, tries = 0, rejected = 0, last = Date.now(), tooBig = [];
+  // Each pass is told the best so far (this run's, or the caller's: options.bound()), and stops once it can't beat it.
+  const grownBy = options.openHoles ? data.settings.distance / 2 : 0;
+  const boundNow = () => (options.noBound ? null : tighter(best?.bound, options.bound?.()));
+  let cut = 0;
+  // quick: every pass as light as the first (a first layout soon, and no long pass left running when this run stops)
+  const quick = !!options.quick;
   const queue = [];
-  let next = 0;
+  let next = options.from || 0;      // (the first pass: on from passes another run did)
   // Watching (onFrame): every pass runs here, one after the other, its frames as layouts (copies numbered as placed),
   // with the part being pushed in (or given up on) by id.
   const watching = !!onFrame;
   const send = () => {
     const pass = next++;
-    const { step, ...options } = passOptions(pass);
-    const payload = { ...req, ...options, parts: partsAt(step), seed: (base + pass * 0x9e3779b9) >>> 0 };
+    const { step, ...options } = passOptions(quick ? 0 : pass);
+    const bound = boundNow();
+    const payload = { ...req, ...options, parts: partsAt(step), seed: (base + pass * 0x9e3779b9) >>> 0, ...(bound ? { bound } : {}) };
     if (watching) {
       watch((f) => onFrame({
         pass, sheet: f.sheet, stage: f.stage, part: f.part === null ? null : data.parts[f.part].id,
         layout: toLayout(data, { placements: f.placements }),
       }));
       // (every frame: a pass takes well under a second, so the host plays them back at its own pace)
-      queue.push(Promise.resolve(tasks.solve({ ...payload, watch: true, frame_ms: 0 })));
+      track(Promise.resolve(tasks.solve({ ...payload, watch: true, frame_ms: 0 })));
     } else {
-      queue.push(run("solve", payload));
+      track(run("solve", payload));
     }
   };
+  // Passes are taken in order, but a new one is sent as soon as any helper is free (not only when the oldest is in),
+  // so one slow pass doesn't leave the others idle; a few answers wait at most.
+  let running = 0, wake = null;
+  const track = (promise) => {
+    const entry = { done: false, answer: null };
+    running++;
+    promise.then((answer) => { entry.done = true; entry.answer = answer; running--; wake?.(); });
+    queue.push(entry);
+  };
   for (;;) {
-    while (queue.length < (watching ? 1 : inFlight) && next < maxTries) send();
-    const answer = await queue.shift();
+    while (running < (watching ? 1 : inFlight) && queue.length < (watching ? 1 : 4 * inFlight) && next < maxTries) send();
+    if (!queue[0].done) {
+      await new Promise((done) => { wake = done; });
+      wake = null;
+      continue;
+    }
+    const answer = queue.shift().answer;
     tries++;
-    if (!answer.placements.length) {
+    if (answer.cut) {
+      cut++; // it stopped where it could no longer beat the best: nothing to offer
+    } else if (!answer.placements.length) {
       // no part fits on a sheet at any angle it may take: as SVGnest's packer says it
       return { best: null, tries, tooBig: [...new Set(answer.unplaced.map((i) => data.parts[i].id))], none: true };
     }
@@ -230,15 +280,28 @@ async function packAll(data, options = {}) {
       const s = score(data, layout, check.placed, answer.sheets);
       if (!best || better(s, best.score)) {
         tooBig = [...new Set(answer.unplaced.map((i) => data.parts[i].id))];
-        best = { score: s, layout, sheets: answer.sheets };
+        best = { score: s, layout, sheets: answer.sheets, bound: boundOf(data, check.placed, answer.sheets, s, grownBy) };
         last = Date.now();
         onBest({ layout, sheets: answer.sheets, tries, tooBig, engine: "sparrow" });
       }
     }
-    onProgress({ tries, rejected });
-    if (Date.now() - last > quietMs || tries >= maxTries || shouldStop()) return { best, tries, tooBig, none: false };
+    onProgress({ tries, rejected, cut });
+    if (Date.now() - last > quietMs || tries >= maxTries || shouldStop()) return { best, tries, tooBig, none: false, sent: next };
   }
 }
+
+/**
+ * A layout's bound for the engine: { sheets, right }, how far right its last sheet reaches (mm, sheet coordinates) as
+ * the request's outlines reach (grownBy more than the parts', plus 1 mm to spare). null when parts are missing.
+ */
+export function boundOf(data, placed, sheets, s, grownBy = 0) {
+  if (s[0] > 0) return null;
+  const use = lastSheetUse(data, placed);
+  if (!use) return null;
+  const { width, margin } = data.settings.sheet;
+  return { sheets, right: margin + use.used * (width - 2 * margin) + grownBy + 1 };
+}
+const tighter = (a, b) => (!a ? b || null : !b ? a : a.sheets !== b.sheets ? (a.sheets < b.sheets ? a : b) : a.right <= b.right ? a : b);
 
 function hash(text) {
   let h = 2166136261;

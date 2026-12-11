@@ -9,6 +9,7 @@ import { checkLayout } from "../src/check.js";
 import { exportOf, lPart, parsed, rationalDisc } from "./helpers.js";
 import { allowedAngles } from "../src/format.js";
 import { cases } from "./holes-cases.js";
+import { tasks as engineTasks } from "../src/engine.js";
 
 /** A 300 mm square frame with a 200 mm square hole: room for a few small parts. */
 const frame = (extra = {}) => ({
@@ -112,6 +113,20 @@ for (const c of cases()) {
     }
   });
 }
+
+test("fillHoles with helpers: the job as it is packs while a helper fills the holes, then the filled job; every layout checked", async () => {
+  const data = job();
+  const order = [];
+  // helpers that answer later, as workers do; the fill a little later than a pass
+  const run = (task, payload) => new Promise((done) => setTimeout(() => { order.push(task); done(engineTasks[task](payload)); }, task === "fill" ? 30 : 5));
+  const bests = [];
+  const result = await sparrow.pack(data, { maxTries: 6, seed: 1, fillHoles: true, run, helpers: 3, onBest: (b) => bests.push(b) });
+  assert.ok(order.indexOf("solve") < order.indexOf("fill"), "a pass came back before the fill");
+  assert.ok(bests.length && result.best);
+  for (const b of bests) assert.deepEqual(checkLayout(data, b.layout).problems, []);
+  assert.deepEqual(checkLayout(data, result.best.layout).missing, []);
+  assert.ok(order.lastIndexOf("solve") > order.indexOf("fill"), "passes after the fill (the filled job)");
+});
 
 for (const how of ["fillHoles", "openHoles"]) {
   test(`sparrow with ${how}: every layout passes the check, every copy placed, some in the hole`, async () => {

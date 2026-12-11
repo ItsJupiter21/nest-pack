@@ -17,4 +17,4 @@ export function pack(data, options) {
   return sparrow.ready() ? sparrow.pack(data, options) : svgnest(data, options);
 }
 
-export const tasks = { nfp: ({ A, B }) => outerNfp(A, B), solve: (req) => sparrow.solve(req) };
+export const tasks = { nfp: ({ A, B }) => outerNfp(A, B), solve: (req) => sparrow.solve(req), fill: (data) => sparrow.holesPlan(data) };

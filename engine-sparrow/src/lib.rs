@@ -89,6 +89,17 @@ pub struct Request {
     /// in): for outlines with holes opened to the outside by a channel, which those would close.
     #[serde(default)]
     pub keep_notches: bool,
+    /// The best layout so far: a pass that can't beat it stops (`Answer::cut`).
+    #[serde(default)]
+    pub bound: Option<Bound>,
+}
+
+/// A layout to beat: its sheets, and how far right its last sheet reaches (sheet coordinates, mm, as the request's
+/// outlines reach: the caller adds what those add to the parts).
+#[derive(Deserialize, Clone, Copy, Debug)]
+pub struct Bound {
+    pub sheets: usize,
+    pub right: f64,
 }
 fn frame_ms() -> f64 {
     40.0
@@ -122,6 +133,9 @@ pub struct Round {
     pub placed: usize,
     pub strip: f64,
     pub seconds: f64,
+    /// The last sheet: how far it reached before it was pressed, and the seconds the pressing took.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub press: Option<(f64, f64)>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -131,6 +145,9 @@ pub struct Answer {
     /// Copies left over (one entry per copy): parts no sheet could take.
     pub unplaced: Vec<usize>,
     pub rounds: Vec<Round>,
+    /// Stopped before the end: it could not have beaten the request's `bound` (the placements are the sheets done).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
 }
 
 /// What a pass looks like right now, for watching it work: the sheets done and the one being filled, which may have parts
@@ -420,6 +437,11 @@ fn press_left(mut prob: SPProblem, tries: usize, iters: usize, workers: usize, r
     Ok(best)
 }
 
+/// How far right the copies' outlines reach, in strip coordinates.
+fn rightmost(these: &[Placed], parts: &[Part]) -> f64 {
+    these.iter().map(|p| parts[p.part].outline.iter().map(|q| transform(p, q[0], q[1]).0).fold(f64::MIN, f64::max)).fold(0.0, f64::max)
+}
+
 /// The copies in a sheet's solution, as jagua-rs exports them.
 fn placed(prob_solution: &SPSolution) -> Vec<Placed> {
     let out = jagua_rs::probs::spp::io::export(prob_solution, *sparrow::EPOCH);
@@ -466,7 +488,24 @@ pub fn solve_watching(req: &Request, frames: Option<&mut dyn FnMut(&Frame)>) -> 
     // The parts are read once (their outlines simplified, their diameters and poles worked out); each sheet's instance
     // shares them, with the copies still left.
     let all = cached_instance(req, &left, height)?;
+    // For the bound: each part's area. Parts don't overlap and stay inside the margins, so the copies left need at
+    // least their area of sheet: past what the best layout has left (its full sheets and its last one's width), this
+    // pass can't beat it, whatever the sheets still to come.
+    let areas: Vec<f64> = req.parts.iter().map(|p| {
+        let n = p.outline.len();
+        (0..n).map(|i| p.outline[i][0] * p.outline[(i + 1) % n][1] - p.outline[(i + 1) % n][0] * p.outline[i][1]).sum::<f64>().abs() / 2.0
+    }).collect();
+    let (inside_w, inside_h) = (req.sheet.width - 2.0 * req.sheet.margin, req.sheet.height - 2.0 * req.sheet.margin);
+    let mut cut = false;
     while left.iter().any(|&c| c > 0) {
+        if let Some(b) = req.bound {
+            let need: f64 = left.iter().zip(&areas).map(|(&c, a)| c as f64 * a).sum();
+            let room = (b.sheets as f64 - 1.0 - sheet as f64) * inside_w * inside_h + (b.right - req.sheet.margin).max(0.0) * inside_h;
+            if need > room {
+                cut = true;
+                break;
+            }
+        }
         let t0 = Instant::now();
         let items = all.items.iter().map(|(item, _)| (item.clone(), left[item.external_id() as usize] as usize)).collect();
         let inst = SPInstance::new(items, all.base_strip);
@@ -474,12 +513,15 @@ pub fn solve_watching(req: &Request, frames: Option<&mut dyn FnMut(&Frame)>) -> 
         watch.sheet = sheet;
         let prob = fill_sheet(&inst, length as f32, req.samples, req.effort, req.iters, req.workers, &mut rng, deadline, &mut watch)?;
         let mut solution = prob.save();
+        let mut press = None;
         if prob.n_placed_items() == 0 {
             break; // nothing fits on a sheet: leave the rest unplaced
         }
         if prob.n_placed_items() == n_parts && req.compress > 0 {
             // the last sheet: pressed towards x = 0, for a clean strip at the right
+            let (before, t1) = (rightmost(&placed(&solution), &req.parts), Instant::now());
             solution = press_left(prob, req.compress, req.iters, req.workers, &mut rng, deadline, &mut watch)?;
+            press = Some((before + inset, t1.elapsed().as_secs_f64()));
         }
         let these = placed(&solution);
         for p in &these {
@@ -489,15 +531,12 @@ pub fn solve_watching(req: &Request, frames: Option<&mut dyn FnMut(&Frame)>) -> 
         if watch.sink.is_some() {
             watch.done = placements.clone();
         }
-        let right = these.iter().map(|p| {
-            let part = &req.parts[p.part];
-            part.outline.iter().map(|q| transform(p, q[0], q[1]).0).fold(f64::MIN, f64::max)
-        }).fold(0.0, f64::max);
-        rounds.push(Round { parts: n_parts, placed: these.len(), strip: right, seconds: t0.elapsed().as_secs_f64() });
+        let right = rightmost(&these, &req.parts);
+        rounds.push(Round { parts: n_parts, placed: these.len(), strip: right, seconds: t0.elapsed().as_secs_f64(), press });
         sheet += 1;
     }
-    let unplaced = left.iter().enumerate().flat_map(|(i, &c)| std::iter::repeat_n(i, c as usize)).collect();
-    Ok(Answer { sheets: sheet, placements, unplaced, rounds })
+    let unplaced = if cut { Vec::new() } else { left.iter().enumerate().flat_map(|(i, &c)| std::iter::repeat_n(i, c as usize)).collect() };
+    Ok(Answer { sheets: sheet, placements, unplaced, rounds, cut })
 }
 
 /// The browser's entry: a request as JSON in, the answer as JSON out (an error as a thrown string).
