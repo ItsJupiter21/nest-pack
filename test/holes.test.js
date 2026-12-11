@@ -114,6 +114,28 @@ for (const c of cases()) {
   });
 }
 
+test("fill: a filled part turns as freely as its host (a plate that only fits on the slant still goes on); a grain limits it", async () => {
+  // a 700 mm diamond: 700 × 700 square on, too tall for the 580 mm inside the sheet; 495 × 495 at 45°. A disc in its hole.
+  const diamond = { id: "Diamond", copies: 1, w: 700, h: 700, t: 6, up: "any", check: "1,2,3",
+    outline: [350, 0, 0, 700, 350, 0, 350, 700, 0, 0, 350, 0], holes: [[470, 350, 1, 230, 350, 1]] };
+  const disc = { id: "Disc", copies: 1, w: 80, h: 80, t: 6, up: "any", check: "4,5,6", outline: [80, 40, 1, 0, 40, 1] };
+  const data = parsed(exportOf([diamond, disc]));
+  const plan = sparrow.holesPlan(data);
+  assert.equal(plan.length, 1, "the disc goes in the diamond's hole");
+  const filled = applyFill(data, plan);
+  assert.equal(filled.data.parts.find((p) => p.id.startsWith("Diamond#")).angles, undefined, "no angles of its own: the 45° passes turn it too");
+  const result = await sparrow.pack(data, { maxTries: 8, seed: 1, fillHoles: true });
+  assert.deepEqual(result.tooBig, []);
+  assert.equal(result.best.layout.placements.length, 2);
+  assert.deepEqual(checkLayout(data, result.best.layout).problems, []);
+  // with a grain along the width, the filled part keeps the angles that keep both on it
+  const grained = parsed(exportOf([{ ...diamond, angles: [0, 180] }, { ...disc, angles: [0, 180] }]));
+  const g = applyFill(grained, sparrow.holesPlan(grained));
+  const host = g.data.parts.find((p) => p.id.startsWith("Diamond#"));
+  assert.deepEqual(host.angles, [0, 180]);
+  assert.equal(host.up, "fixed");
+});
+
 test("fillHoles with helpers: the job as it is packs while a helper fills the holes, then the filled job; every layout checked", async () => {
   const data = job();
   const order = [];

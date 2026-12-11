@@ -66,7 +66,8 @@ test("sparrow: the same seed gives the same layouts", async () => {
 
 test("sparrow: when no part fits, it says so (none), as SVGnest's packer does", async () => {
   const data = parsed(exportOf([cornerPart({ outline: [0, 0, 0, 2000, 0, 0, 2000, 80, 0, 0, 80, 0], w: 2000, h: 80 })]));
-  const result = await sparrow.pack(data, { maxTries: 2 });
+  // (it says so once a pass has tried the 45° steps too: the third)
+  const result = await sparrow.pack(data, { maxTries: 3 });
   assert.equal(result.none, true);
   assert.equal(result.best, null);
   assert.deepEqual(result.tooBig, ["Humps"]);

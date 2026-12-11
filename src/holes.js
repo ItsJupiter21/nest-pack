@@ -4,7 +4,7 @@
 //  - fill: holes are filled first (engine-sparrow's fill: fillRequest, planOf), and a part with parts in its holes is
 //    packed as one (applyFill).
 import { ClipperLib } from "./vendor/clipper.js";
-import { partLoops, allowedAngles } from "./format.js";
+import { partLoops, allowedAngles, angleAllowed } from "./format.js";
 import { place } from "./check.js";
 import { holding } from "./shapes.js";
 
@@ -122,11 +122,16 @@ export function applyFill(data, plan) {
     walk(f.contents, (c) => left.set(c.id, left.get(c.id) - 1));
   }
   const parts = data.parts.filter((p) => left.get(p.id) > 0).map((p) => ({ ...p, copies: left.get(p.id) }));
+  // (a filled part turns as freely as its host would: the 45° passes too, as a big plate that only fits the sheet on
+  // the slant needs. Only a grain limits it: its own, or a content's, to the angles that keep every one on its grain)
+  const grained = [];
   plan.forEach((f, i) => {
     const host = byId.get(f.host);
-    let flip = host.up === "any";
-    walk(f.contents, (c) => { if (byId.get(c.id).up !== "any") flip = false; });
-    parts.push({ ...host, id: `${host.id}#filled${i}`, copies: 1, up: flip ? "any" : "fixed", angles: allowedAngles(host) });
+    let flip = host.up === "any", grain = !!host.angles;
+    walk(f.contents, (c) => { const p = byId.get(c.id); if (p.up !== "any") flip = false; if (p.angles) grain = true; });
+    const { angles: _own, ...rest } = host;
+    parts.push({ ...rest, id: `${host.id}#filled${i}`, copies: 1, up: flip ? "any" : "fixed" });
+    if (grain) grained.push(parts.length - 1);
   });
   const expand = (layout) => {
     const copies = new Map();
@@ -151,6 +156,14 @@ export function applyFill(data, plan) {
     }
     return { ...layout, placements };
   };
+  for (const k of grained) {
+    const filled = parts[k];
+    const keeps = (angle) => expand({ placements: [{ id: filled.id, copy: 0, sheet: 0, x: 0, y: 0, angle }] })
+      .placements.every((pl) => angleAllowed(byId.get(pl.id), pl.angle));
+    filled.angles = allowedAngles(byId.get(filled.id.replace(/#filled\d+$/, ""))).filter(keeps);
+    // (a grained content turned over would read its grain the other way: kept the way it lies)
+    filled.up = "fixed";
+  }
   let moved = 0;
   for (const f of plan) walk(f.contents, () => moved++);
   return { data: { ...data, parts }, expand, moved };

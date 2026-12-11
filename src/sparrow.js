@@ -262,7 +262,11 @@ async function packAll(data, options = {}) {
     } else {
       track(run("solve", payload));
     }
+    queue[queue.length - 1].stepped = !!step;
   };
+  // (a part with no grain may fit only on the slant, as a plate drawn at an angle in its Part Studio: a pass that
+  // places nothing says nothing fits only when it tried the 45° steps too, or no part could take them)
+  const turnable = data.parts.some((p) => !p.angles);
   // Passes are taken in order, but a new one is sent as soon as any helper is free (not only when the oldest is in),
   // so one slow pass doesn't leave the others idle; a few answers wait at most.
   let running = 0, wake = null;
@@ -279,17 +283,19 @@ async function packAll(data, options = {}) {
       wake = null;
       continue;
     }
-    const answer = queue.shift().answer;
+    const { answer, stepped } = queue.shift();
     tries++;
     if (answer.cut) {
       cut++; // it stopped where it could no longer beat the best: nothing to offer
     } else if (!answer.placements.length) {
       // no part fits on a sheet at any angle it may take: as SVGnest's packer says it
-      return { best: null, tries, tooBig: [...new Set(answer.unplaced.map((i) => data.parts[i].id))], none: true };
+      if (stepped || !turnable) return { best: null, tries, tooBig: [...new Set(answer.unplaced.map((i) => data.parts[i].id))], none: true };
     }
     const layout = toLayout(data, answer);
     const check = checkLayout(data, layout);
-    if (check.problems.length) {
+    if (!answer.cut && !answer.placements.length) {
+      // (nothing placed yet: the 45° passes are still to come)
+    } else if (check.problems.length) {
       rejected++;
       console.warn("nest-pack: a sparrow layout failed the check", check.problems);
     } else {
