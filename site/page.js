@@ -296,8 +296,15 @@ $("nestcopy").addEventListener("click", async () => {
     await navigator.clipboard.writeText($("nestout").value);
     $("nestcopied").textContent = "Copied. Paste it into Layout in Nest's External tab.";
   } catch {
-    $("nestout").select();
-    $("nestcopied").textContent = "Press Ctrl+C to copy it.";
+    // (no clipboard API: a page not on https, such as a preview on the local network) the text selected and copied
+    // the older way, which still works there; else it stays selected to copy by hand
+    const out = $("nestout");
+    out.focus();
+    out.select();
+    out.setSelectionRange(0, out.value.length);
+    let copied = false;
+    try { copied = document.execCommand("copy"); } catch { copied = false; }
+    $("nestcopied").textContent = copied ? "Copied. Paste it into Layout in Nest's External tab." : "Selected: copy it with Ctrl+C (or hold it and Copy).";
   }
 });
 
