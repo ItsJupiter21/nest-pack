@@ -42,19 +42,15 @@ function stopNesting() {
   clearInterval(timer);
   liveOn = false;
   liveQueue = [];
-  latest = null;
   $("nestlive").hidden = true;
 }
 
 // ---------------------------------------------------------------- watch it work
 
-// The engine sends every step, far faster than the eye. Live: the newest step is drawn at each screen refresh, the
-// ones in between are never seen. Slowed down: they are played back at a pace that can be followed, behind the packing
-// itself; a try is played to its end, the next one played is the newest try already finished (one where parts are
-// pushed in, when there is one), so the tries in between are skipped. The pace can be changed while it runs.
+// The engine sends every step, far faster than the eye: they are played back at a pace that can be followed, behind
+// the packing itself; a try is played to its end, the next one played is the newest try already finished (one where
+// parts are pushed in, when there is one), so the tries in between are skipped.
 let liveQueue = [];
-let latest = null;
-let drawQueued = false;
 let livePlaying = false;
 let liveOn = false;
 let playingPass = -1;
@@ -87,16 +83,17 @@ function framePlaced(frame) {
 
 function drawLive(frame) {
   const items = framePlaced(frame);
-  const hot = items.filter((p) => p.mark).length;
   $("nestliveview").innerHTML = svg(data, items, 1).replace(">Sheet 1<", `>Sheet ${frame.sheet + 1}<`);
-  const where = `Try ${frame.pass + 1}, sheet ${frame.sheet + 1}: `;
+  // (one short line of about the same length whatever happens, so the page doesn't jump: the part's name and the
+  // overlaps are in the picture)
   const line = $("nestlivestate");
+  line.classList.add("ticker");
   line.classList.toggle("stuck", frame.stage === "gave up");
-  line.textContent = where + (
-    frame.stage === "gave up" ? `"${frame.part}" got stuck, so it is taken out again: it waits for a later sheet.` :
-    frame.stage === "place" ? "putting each part where it fits." :
-    frame.stage === "push" ? `pushing "${frame.part}" in; the others move aside` + (hot ? ` (${plural(hot, "part")} overlapping).` : ".") :
-    "pressing the last sheet to the left, for a clean offcut" + (hot ? ` (${plural(hot, "part")} overlapping).` : "."));
+  line.textContent = `Try ${frame.pass + 1} · sheet ${frame.sheet + 1} · ` + (
+    frame.stage === "gave up" ? "a part got stuck, kept for later" :
+    frame.stage === "place" ? "placing the parts" :
+    frame.stage === "push" ? "pushing a part in" :
+    "pressing to the left");
 }
 
 /** The next frame to show: the rest of the try being played, then the newest finished try (see above). */
@@ -120,19 +117,7 @@ function playLive() {
   setTimeout(playLive, STEP_MS[frame.stage] ?? 100);
 }
 
-function drawLatest() {
-  drawQueued = false;
-  if (liveOn && latest) drawLive(latest);
-}
-
 function onFrame(frame) {
-  if ($("nestpace").value === "live") {
-    latest = frame;
-    liveQueue = [];
-    playingPass = -1;
-    if (!drawQueued) { drawQueued = true; requestAnimationFrame(drawLatest); }
-    return;
-  }
   liveQueue.push(frame);
   if (!livePlaying) playLive();
 }
@@ -228,8 +213,8 @@ function start() {
     ? "Watching needs WebAssembly, which is off in this browser: it packs without it (SVGnest's method, slower), unwatched." : "";
   liveOn = watching;
   liveQueue = [];
-  latest = null;
   playingPass = -1;
+  $("nestlivestate").classList.remove("ticker");
   showState();
   timer = setInterval(showState, 100);
   // The seed is the text as pasted, spaces and all: the same text runs the same tries, and a space anywhere runs others.
