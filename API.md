@@ -12,7 +12,7 @@ The parts and layouts themselves are described in [`FORMAT.md`](FORMAT.md). Type
 
 ## Quick start
 
-A whole page, with `src/` next to it, on any web server (a page opened as a file can't start workers):
+A whole page, with `src/` next to it, on any web server (opened as a file, a page can't load modules):
 
 ```html
 <!DOCTYPE html>
@@ -124,7 +124,7 @@ Starts packing in workers and returns at once. All options are optional:
 - `none`: `true` if no part fits on the sheet. `layout` is then `null`.
 - `layout` is also `null` when it was stopped before the first layout.
 
-`done` rejects with an Error when a worker fails, or when a job needs WebAssembly and it can't run.
+`done` rejects with an Error when a worker can't start or fails, or when a job needs WebAssembly and it can't run. `startNesting` itself doesn't throw.
 
 **`stop()`** ends the workers right away, and `done` gives the best so far. Calling it twice, or after the end, does nothing.
 
@@ -195,18 +195,23 @@ Give `onFrame` to show the packing as it happens. One worker does the watched pa
 
 ## Without workers
 
-In Node, or inside a worker of your own, `pack(data, { onBest, quietMs, maxTries, seed })` does the same on one thread, and gives a promise. It isn't part
-of the stable API. It doesn't check its layouts, so do that yourself:
+In Node, or inside a worker of your own, `pack(data, options)` packs on one thread with the same engine. It isn't part of the stable API.
+
+- `onBest`, `onProgress`, `quietMs`, `seed` and `partsInHoles` are as for [`startNesting`](#startnesting). Every layout `onBest` gets has passed `checkLayout`.
+- `maxTries` ends it after so many tries, and `shouldStop()`, asked after every try, when it gives `true`.
+- It gives a promise of `{ best, tries, tooBig, none }`, with `best` `{ layout, sheets }` or `null`. It rejects when a job with no-go zones or `maxSheets` can't run
+  because there is no WebAssembly.
+- It keeps its thread busy until it ends, so don't call it on a page.
+- The first call loads the engine (2 MB, about 0.2 s once it is there). `quietMs` counts from after that; leave the first call out when you time it.
 
 ```js
-import { parseExport, pack, checkLayout } from "nest-pack";
+import { parseExport, pack } from "nest-pack";
 
 export async function nest(text, maxTries = 10) {
   const { data, error } = parseExport(text);
   if (error) throw new Error(error);
-  let layout = null;
-  await pack(data, { maxTries, onBest: (b) => { if (!checkLayout(data, b.layout).problems.length) layout = b.layout; } });
-  return layout;
+  const { best } = await pack(data, { maxTries });
+  return best && best.layout;                         // null: no part fits
 }
 ```
 
@@ -233,7 +238,8 @@ Files under `src/` other than `index.js` and `worker.js` are internal.
 
 | | |
 | --- | --- |
-| `done` rejects at once | The worker didn't load: opened as a file, a bundler that didn't build it (`createWorker`), `worker-src`, or `src/` on another site than your page (a worker must come from the page's own). |
+| The page does nothing at all | It was opened as a file. Use a web server. |
+| `done` rejects at once | The worker didn't load: a bundler that didn't build it (`createWorker`), `worker-src`, or `src/` on another site than your page (a worker must come from the page's own). |
 | It packs, but badly and slowly | No WebAssembly: `canWatch()` is `false`. Allow `'wasm-unsafe-eval'`. |
 | "0 tries" for a long time | The worker file is about 2 MB. Serve it compressed and let the browser cache it: every worker loads it. |
 | Parts are missing | Too big, or `maxSheets` reached: see `missing`. |

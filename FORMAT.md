@@ -60,6 +60,11 @@ flattening curves are the layout tool's job.
 one: you would miss rules, such as no-go zones. A `nest-layout 3` with `keepOut` or `maxSheets` in it, even empty, is a mistake: refuse it.
 Apart from those two settings, 3 and 4 are read the same way.
 
+**Limits.** nest-pack reads at most 1000 copies in one export, all parts together, splines of degree 1 to 25, and zones on sheets 0 to 999. Other
+tools may differ, but a feature does well to stay within these and to say so when a job is bigger.
+
+**Leave out** what you have no value for. Don't write `null`: some readers take it as missing and others as wrong.
+
 ## Loops
 
 A loop is one flat list of **x, y, edge** triples:
@@ -230,7 +235,7 @@ Measure these on the curves themselves: `w` and `h` are not enough for a turned 
 A part **may** lie in another part's hole, `distance` from its edge. A layout tool that doesn't do that can ignore holes: the
 result is still right.
 
-nest-pack's checker allows 0.000001 mm of rounding on these, and Nest 0.002 mm. Aim to be on the safe side of the limit, not at it.
+nest-pack's checker allows 0.000001 mm of rounding on these (with distance 0, an overlap of up to 0.003 mm counts as touching), and Nest 0.002 mm. Aim to be on the safe side of the limit, not at it.
 
 ## Writing a layout tool
 
@@ -258,13 +263,14 @@ In JavaScript, nest-pack's `parseExport` and `checkLayout` do steps 1 and 5 for 
 
 1. Lay each part flat, its thickness up, its box's lower corner at (0, 0, 0). Remember that move: you need it again. Keep it the
    same from one rebuild to the next, or layouts made earlier will put parts elsewhere.
-2. Write the outline and the holes **through** it as loops, seen from above. Pockets are not holes. If the part is wider
+2. Write the outline and the holes **through** it as loops, seen from above. Two pockets back to back are not a hole either. Pockets are not holes. If the part is wider
    somewhere in its thickness, write the outline that holds all of it (its rectangle, if nothing better).
 3. Three decimals for millimetres, six for bulges, knots and weights are enough.
 4. `up` is `"any"` only when it doesn't matter which side ends up on top.
 5. With a grain, write `angles`: the two ways round that line the part's grain up with the sheet's.
 6. Make a `check`: any text that stays the same while the part does and changes when its shape changes. The size of its box and its
-   area, as whole numbers, already catch most changes. Units and
+   area, as whole numbers, already catch most changes, but not a
+   part swapped for its mirror image, or a hole that moved: add something that tells those apart, such as where the edges' middle lies. Units and
    order are your own business: only your feature reads it.
 7. Remember which part each `id` is.
 
@@ -274,8 +280,9 @@ In JavaScript, nest-pack's `parseExport` and `checkLayout` do steps 1 and 5 for 
 2. Compare `settings.sheet` and `settings.distance` with your own, to within 0.002 mm. If they differ, say the layout is out of date.
 3. Compare each `check` with what the part is now. If it differs, don't place that part: its shape is not the one that was laid out.
 4. Check at least `angles`, `up` and the margins. Check the distances too unless you trust the tool; measuring every pair is slow.
-   Whatever breaks a rule must not end up looking right: stop and say why (as Nest does), or leave that copy out and say so (as Sheet
-   layout does).
+   Whatever breaks a rule must not end up looking right: stop and say why (as Nest does), or leave that copy out and say so. (Sheet
+   layout leaves out a copy whose `check` or margins are wrong. Any other mistake, such as an unknown `id` or an angle that isn't allowed, and it uses none of
+   the layout, with a warning. It doesn't check distances.)
 5. Move each copy: the move from step 1 above, then, if `flip`, turn it over (x → w − x and z → t − z, half a turn about the
    upright line through its middle, not a mirror image), then turn by `angle` about z, then move by (x, y), then to where you draw that sheet.
 6. Put the copies that aren't in the layout (or failed a check) beside the sheets, and say so.
@@ -285,8 +292,8 @@ How the two texts travel is up to you. Nest uses text boxes and a link, and Shee
 
 ## A whole example
 
-A plate with one rounded corner and a round hole, three of them, on sheets with a clamp in the corner. (This feature's `check` is the box in
-micrometres and the area in hundredths of mm².)
+A plate with one rounded corner and a round hole, three of them, on sheets with a clamp in the corner. (The feature is made up. Its `check` is
+the box in micrometres and the area in hundredths of mm²; Nest and Sheet layout write more numbers.)
 
 ```json
 {
@@ -321,6 +328,7 @@ A layout for it, the second copy turned over and the third turned by 180°:
 }
 ```
 
-The first copy can't go further left: the clamp ends at 60 and the distance is 5. Real exports and layouts are in
+The first copy can't go further left: the clamp ends at 60 and the distance is 5. Real exports and layouts, from before
+`nest-layout 4`, are in
 [`featurescript/doc/`](featurescript/doc/) (`external-sample-*.json`), [`site/demo.json`](site/demo.json) and
 [`site/demo-texas.json`](site/demo-texas.json).

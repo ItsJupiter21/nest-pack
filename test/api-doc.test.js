@@ -67,4 +67,29 @@ test("API.md: the example without workers", async () => {
   const layout = await nest(JSON.stringify(exportOf([lPart(), rationalDisc()])), 1);
   assert.ok(layout.placements.length > 0);
   await assert.rejects(nest("{}"), Error);
+  // with a no-go zone and a limit on the sheets: packed round it, and what doesn't fit left out
+  const job = { ...exportOf([lPart({ copies: 200 })]), format: "nest-layout 4" };
+  job.settings = { ...job.settings, maxSheets: 1, keepOut: [{ outline: [0, 0, 0, 400, 0, 0, 400, 2000, 0, 0, 2000, 0] }] };
+  const { data, error } = nestPack.parseExport(job);
+  assert.equal(error, undefined);
+  const check = nestPack.checkLayout(data, await nest(JSON.stringify(job), 1));
+  assert.deepEqual(check.problems, []);
+  assert.ok(check.placed.length > 0 && check.missing.length > 0);
+});
+
+test("pack: the engine isn't loaded with index.js", () => {
+  assert.doesNotMatch(read("src/index.js"), /^(import|export) .*"\.\/(engine|sparrow)\.js"/m);
+});
+
+test("startNesting: a worker that can't start rejects done, the ones that did are ended", async () => {
+  const data = nestPack.parseExport(exportOf([lPart()])).data;
+  let made = 0, ended = 0;
+  const createWorker = () => {
+    if (++made === 3) throw new Error("no worker here");
+    return { postMessage() {}, terminate() { ended++; } };
+  };
+  const run = nestPack.startNesting(data, { workers: 4, createWorker });
+  await assert.rejects(run.done, /no worker here/);
+  run.watch(true); run.stop();
+  assert.deepEqual([made, ended], [3, 2]);
 });

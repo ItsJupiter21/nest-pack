@@ -119,7 +119,7 @@ Format 2 (before December 2026) is not read any more: export again.
 
 ## Sheet layout
 
-`sheetLayout.fs` is the External tab on its own, for layout tools that work through Onshape's API (FRCDesignApp). It
+`sheetLayout.fs` is the External tab on its own, for layout tools that work through Onshape's API. It
 has the same parts and sheet settings as Nest, plus *Layout*, and no buttons. It never packs and does nothing slow:
 
 - On every rebuild, it writes the export onto the parts as attribute `nestSheetLayout`. Every part listed gets

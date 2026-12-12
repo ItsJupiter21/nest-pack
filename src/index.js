@@ -1,11 +1,22 @@
-// nest-pack: packs the parts of Onshape's Sheet layout export (format "nest-layout 3") onto sheets, in web workers,
+// nest-pack: packs the parts of Onshape's Sheet layout export (format "nest-layout 4", or the older 3) onto sheets, in web workers,
 // and checks layouts before they go back. How to use it: API.md.
 
 export { FORMAT, FORMAT_ZONES, MAX_COPIES, COARSE, DENSE, parseExport, partLoops, sampleLoops, mirrorLoop, loopPolygon, splineAt, allowedAngles, angleAllowed } from "./format.js";
 export { checkLayout, lastSheetUse, place, gap, gapEveryPiece, area, box, MAX_LAYOUT_TEXT } from "./check.js";
-export { pack, QUIET, LEVELS, EARLIER_SHEETS } from "./packer.js";
+export { QUIET, LEVELS, EARLIER_SHEETS } from "./packer.js";
 export { svg } from "./draw.js";
 export { frameSvg } from "./frame.js";
+
+/**
+ * Packs on this thread (Node, or a worker of the host's own), with the same engine as startNesting: until quietMs passes without
+ * a better layout, maxTries tries are done, or shouldStop() says so. Every layout onBest gets has passed checkLayout. Rejects when
+ * a job with no-go zones or a sheet limit can't run because WebAssembly can't. partsInHoles as startNesting's.
+ */
+export async function pack(data, { partsInHoles, ...options } = {}) {
+  // (loaded when asked for: the engine is 2 MB, and a page that packs in workers never needs it here)
+  const engine = await import("./engine.js");
+  return engine.pack(data, { ...options, ...(partsInHoles && canWatch() ? { fillHoles: true } : {}) });
+}
 
 /** The host API's version: what API.md promises. Bumped only when that changes. */
 export const API_VERSION = 1;
@@ -46,11 +57,18 @@ export function startNesting(data, { onBest, onProgress, onFrame, watching = tru
   const total = workers ?? (helpers !== undefined ? helpers + 1 : Math.max(2, cores - 1));
   const count = Math.max(0, Math.floor(total) - 1);
   const make = createWorker || (() => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }));
-  const main = make();
   const helperWorkers = [];
   const ports = [];
-  for (let i = 0; i < count; i++) {
-    const helper = make();
+  let main;
+  try {
+    main = make();
+    for (let i = 0; i < count; i++) helperWorkers.push(make());
+  } catch (error) {
+    // (a page opened as a file, or a worker file on another site: new Worker throws at once)
+    for (const worker of [main, ...helperWorkers]) worker?.terminate();
+    return { done: Promise.reject(error), watch() {}, stop() {} };
+  }
+  helperWorkers.forEach((helper, i) => {
     const channel = new MessageChannel();
     helper.postMessage({ role: "helper", port: channel.port1 }, [channel.port1]);
     helper.onerror = () => {
@@ -58,8 +76,7 @@ export function startNesting(data, { onBest, onProgress, onFrame, watching = tru
       main.postMessage({ type: "lost", helper: i });
     };
     ports.push(channel.port2);
-    helperWorkers.push(helper);
-  }
+  });
   let best = null, tries = 0, tooBig = [];
   let finish, fail;
   const done = new Promise((resolve, reject) => { finish = resolve; fail = reject; });

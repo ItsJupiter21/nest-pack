@@ -112,9 +112,14 @@ export function pack(
         /** How much the earlier sheets' widths count against the last sheet's (default EARLIER_SHEETS, 0.1; 1: SVGnest). */
         earlierSheets?: number;
         shouldStop?: () => boolean;
+        /** As startNesting's. */
+        partsInHoles?: boolean;
+        /** For the fallback packer only, as earlierSheets. */
+        levels?: number[];
+        tolerance?: number;
         nfp?: (a: { x: number; y: number }[], b: { x: number; y: number }[]) => Promise<{ x: number; y: number }[][] | null>;
     }
-): Promise<{ best: { fitness: number; layout: Layout; sheets: number } | null; tries: number; tooBig: string[]; none: boolean }>;
+): Promise<{ best: { layout: Layout; sheets: number } | null; tries: number; tooBig: string[]; none: boolean }>;
 
 export interface NestResult {
     layout: Layout | null;

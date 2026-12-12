@@ -8,7 +8,8 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { parseExport, checkLayout, lastSheetUse, pack, partLoops, allowedAngles } from "../src/index.js";
+import { parseExport, checkLayout, lastSheetUse, partLoops, allowedAngles } from "../src/index.js";
+import { pack } from "../src/packer.js";
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i < 0 ? fallback : args[i + 1]; };
