@@ -101,7 +101,7 @@ Starts packing in workers and returns at once. All options are optional:
 | `onBest(best)` | | Called for every better layout. |
 | `onProgress(progress)` | | Called as tries finish: `{ tries, rejected }`. |
 | `quietMs` | 60000 | Ends after this many ms without a better layout. `Infinity`: only `stop()` ends it. |
-| `workers` | the cores but one, at least 2 | How many workers in all. One hands out the work, the others pack. Use fewer when your page has other work to do, such as a 3D view. |
+| `workers` | the cores but one, at least 2 | How many workers in all. One hands out the work, the others pack. Use fewer when your page has other work to do, such as a 3D view. 1 works too (that worker packs alone and hands out nothing), but isn't recommended: keep at least 2. |
 | `partsInHoles` | `false` | Put small parts in the holes of big ones. |
 | `seed` | from the parts and settings | A number or text. The same seed, parts and version try the same things in the same order; only when it stops depends on time. Give another seed for another run. |
 | `createWorker()` | nest-pack's own file | Gives a new Worker of `nest-pack/worker` ([bundlers](#installing)). Called once per worker. |

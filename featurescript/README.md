@@ -128,8 +128,11 @@ has the same parts and sheet settings as Nest, plus *Layout*, and no buttons. It
   A tool reads them with one call to the FeatureScript evaluate endpoint, returning
   `getAttributes(context, { "entities" : qHasAttribute("nestSheetLayout") })`, and maps ids to part ids through the
   bodies the attributes sit on.
-- The same text is also a variable to look at in the Variable table, one per Sheet layout: `#sheetLayout` for the first in
-  the Part Studio, `#sheetLayout2`, `#sheetLayout3`… for the ones after it. Tools read the attribute, not the variable.
+- The same text is also a variable, one per Sheet layout: `#sheetLayout` for the first in the Part Studio, `#sheetLayout2`,
+  `#sheetLayout3`… for the ones after it. Reading it is the other supported way, for a tool that runs in the Onshape page
+  (a browser extension) and reads the Part Studio's computed variables there: take each Sheet layout feature's own
+  variable, not the name, since the numbering follows the features' order. It holds the same text as `export`, and `""`
+  while the layout fits.
 - The tool writes its layout into the feature's `layout` parameter. Each placement needs the part's `check`.
 - Then it moves the parts there. It only checks what is cheap: ids, copies, checks, the margins. It does not measure
   the distance between parts (the tool keeps it). Problems are warnings, never errors (an error would undo the export):
