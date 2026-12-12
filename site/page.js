@@ -7,7 +7,7 @@ const $ = (id) => document.getElementById(id);
 
 // #nest=<export> (the Link box in Nest's External tab) fills in the export and starts nesting. The address then goes
 // back to the plain page, so a reload or a bookmark does not carry the parts. #demo loads the demo, and stays; #watch
-// loads it with Watch it work open; #texas loads Long Islands in Texas, also with it open.
+// loads it with Watch it work open; #texas loads Rhode Islands in Texas, also with it open.
 function fromHash() {
   const hash = location.hash;
   if (hash === "#demo") { loadDemo(); return; }
@@ -262,7 +262,7 @@ async function loadDemo(file = "demo.json") {
   start();
 }
 $("nestdemo").addEventListener("click", () => loadDemo());
-// How many Long Islands fit in Texas: one sheet, everything outside Texas a no-go zone, 1 mm = 1 km. 160 of them have
+// How many Rhode Islands (the mainland) fit in Texas: one sheet, everything outside Texas a no-go zone, 1 mm = 1 km. 272 of them have
 // Texas's area. Outlines: US Census Bureau cartographic boundaries (1:500,000, 2023), drawn equal-area.
 function loadTexas() {
   $("nestlive").open = true;
