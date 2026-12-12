@@ -3,7 +3,7 @@
 **Try it: https://itsjupiter21.github.io/nest-pack/**
 
 Packs flat parts onto sheets for CNC cutting, from the export of Onshape's **Nest** and **Sheet layout** features (format
-`nest-layout 3`, documented in [`featurescript/README.md`](featurescript/README.md#format)). It runs in the browser, in web
+`nest-layout 3`, or `nest-layout 4` with no-go zones, documented in [`featurescript/README.md`](featurescript/README.md#format)). It runs in the browser, in web
 workers, and checks every layout before handing it back. Plain ES modules, no build step for hosts, no dependencies (the
 engine's WebAssembly is built in `engine-sparrow/` and committed, inlined, in `src/sparrow/`).
 
@@ -141,13 +141,13 @@ const run = startNesting(data, { onBest: ({ layout, sheets }) => show(layout), q
 So that a host (the 4481 page, FRCDesignApp, an extension) never has to change when the packing inside changes, nest-pack
 keeps these the same within an `API_VERSION`:
 
-- **The format** in and out: `nest-layout 3` and the layout above.
+- **The format** in and out: `nest-layout 3`, `nest-layout 4` (no-go zones, a limit on the sheets) and the layout above.
 - **`startNesting`**: its options, the `onBest` fields `layout`, `sheets`, `tries`, `tooBig`, the `onProgress` fields
   `tries`, `rejected`, and what `done` and `stop()` give. Every layout it hands over has passed `checkLayout`. That
   check runs outside the packing engine (`src/run.js`), so no engine can skip it.
 - **One worker file**, `nest-pack/worker`. How many workers do what is nest-pack's business, and the file holds the
   whole engine, so a host bundles it once. An engine never needs other files (WASM would be inlined).
-- `parseExport`, `checkLayout`, `lastSheetUse`, `svg`, `MAX_LAYOUT_TEXT`, `FORMAT`, and the types `ExportData`,
+- `parseExport`, `checkLayout`, `lastSheetUse`, `svg`, `MAX_LAYOUT_TEXT`, `FORMAT`, `FORMAT_ZONES`, and the types `ExportData`,
   `Layout`, `Placement`, `PlacedPart`, `Point`, `Best`, `Progress`, `NestResult`, `NestOptions`.
 - **Seeds:** the same seed, data and nest-pack version give the same run. A new engine may run other tries for
   the same seed.

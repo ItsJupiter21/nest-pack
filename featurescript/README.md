@@ -99,6 +99,15 @@ Exported (`forTool`, or the Sheet layout attribute):
 
 - `settings`: as set in the dialog. `distance` is the smallest gap between parts. Parts keep `margin` from the sheet's
   edges. `grain` is the way the sheet's grain runs.
+- `format`: `nest-layout 4` is `nest-layout 3` plus two settings, both optional; nest-pack reads both, and an export
+  that uses neither stays `nest-layout 3` (the features here write only that).
+  - `settings.keepOut`: no-go zones, such as an area already used, a clamp, or everything outside a sheet that isn't a
+    rectangle: `[{"sheet":0,"outline":[0,0,0, 400,0,0, 400,600,0, 0,600,0],"holes":[...]}]`. Outlines and holes are written
+    as a part's, in sheet coordinates (from the sheet's corner, not its margin), and may reach past the sheet. `sheet` counts
+    from 0; without it the zone is on every sheet. Parts keep `distance` from a zone. A zone's hole is free.
+  - `settings.maxSheets`: how many sheets there are. What they can't take is left out of the layout.
+
+  The layout that comes back has the settings without `keepOut`.
 - `outline`: the part seen from above, lying flat with its box's low corner at (0, 0), counterclockwise. Sheet layout
   exports each part turned as it lies in its Part Studio (along its grain when it keeps one): the layout tool turns the
   parts itself. (Nest's own packer packs boxes, so it turns each part to its box of least area first; for outlines that

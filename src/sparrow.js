@@ -7,6 +7,7 @@ import { initSync, solve_json, solve_json_watch, fill_json, fill_json_watch } fr
 import { WASM } from "./sparrow/wasm.js";
 import { QUIET } from "./packer.js";
 import { grow, holding } from "./shapes.js";
+import { engineZones } from "./zones.js";
 import { applyFill, fillFrame, fillRequest, openHoles, planOf, roomyHoles, shrink, smallestSide } from "./holes.js";
 
 /** mm: outlines are simplified this much, holding the part (at most twice this outside it), to read them in faster. */
@@ -17,6 +18,10 @@ const POLES = [[24, 0], [10, 0.8], [6, 0.9]];
 const FILL_POLES = [[8, 0], [4, 0.8], [2, 0.9]];
 /** mm: an opened hole's channel, cut after growing (only the packer sees it: the part is cut whole). */
 const OPEN_WIDTH = 0.02;
+/** mm between parts and no-go zones beyond the distance: the engine's SLACK. */
+const SLACK = 0.01;
+/** No-go zones go to the engine in tiles at most this many times as long as the biggest part (it measures overlaps tile by tile). */
+const ZONE_TILE = 1;
 
 let loaded = null;
 
@@ -75,6 +80,7 @@ export function request(data, { seed = 1, pass = 0, seconds = 300, open = false 
   return {
     sheet: open ? { ...data.settings.sheet, margin: data.settings.sheet.margin - D / 2 } : data.settings.sheet,
     distance: open ? 0 : D,
+    ...zoneRequest(data),
     seconds,
     seed,
     workers: 1,
@@ -88,6 +94,16 @@ export function request(data, { seed = 1, pass = 0, seconds = 300, open = false 
       angles: anglesFor(p, step),
       flip: p.up === "any",
     })),
+  };
+}
+
+/** The request's no-go zones (grown as the parts are) and its limit on the sheets: nothing for an export without. */
+function zoneRequest(data) {
+  const { keepOut, maxSheets, distance } = data.settings;
+  const longest = Math.max(...data.parts.map((p) => Math.max(p.w, p.h)));
+  return {
+    ...(keepOut?.length ? { keep_out: engineZones(data, (distance + SLACK) / 2, distance / 2, Math.max(1, longest * ZONE_TILE)) } : {}),
+    ...(maxSheets ? { max_sheets: maxSheets } : {}),
   };
 }
 
@@ -162,7 +178,9 @@ export function toLayout(data, answer) {
     placement.check = part.check;
     return placement;
   });
-  return { settings: data.settings, placements };
+  // (without the no-go zones: they are the export's, and their outlines can be long)
+  const { keepOut: _zones, ...settings } = data.settings;
+  return { settings, placements };
 }
 
 /** Lower is better: fewer sheets, then less of the last sheet's width used (a bigger offcut), then fewer left out. */
@@ -329,7 +347,9 @@ async function packAll(data, options = {}) {
     } else {
       const s = score(data, layout, check.placed, answer.sheets);
       if (!best || better(s, best.score)) {
-        tooBig = [...new Set(answer.unplaced.map((i) => data.parts[i].id))];
+        // (with every sheet there is used, a copy left over may only have found no room)
+        const full = data.settings.maxSheets && answer.sheets >= data.settings.maxSheets;
+        tooBig = full ? [] : [...new Set(answer.unplaced.map((i) => data.parts[i].id))];
         best = { score: s, layout, sheets: answer.sheets, bound: boundOf(data, check.placed, answer.sheets, s, grownBy) };
         last = Date.now();
         onBest({ layout, sheets: answer.sheets, tries, tooBig, engine: "sparrow" });

@@ -6,6 +6,8 @@
 // counterclockwise), or a B-spline { degree, knots (0..1), points [x, y, ...], weights?, periodic? }.
 
 export const FORMAT = "nest-layout 3";
+/** FORMAT plus no-go zones (settings.keepOut) and a limit on the sheets (settings.maxSheets). Both are read. */
+export const FORMAT_ZONES = "nest-layout 4";
 export const MAX_COPIES = 1000;
 /** mm: how far a spline's ends may be from the points it runs between. */
 export const SPLINE_END_TOL = 0.005;
@@ -339,6 +341,31 @@ export function angleAllowed(part, angle) {
   });
 }
 
+/** What is wrong with an export's no-go zones and sheet limit, or null. */
+function zoneProblem(d) {
+  const { keepOut, maxSheets } = d.settings;
+  if (d.format === FORMAT) {
+    // (read as if they weren't there, parts would land on them)
+    return keepOut === undefined && maxSheets === undefined ? null : `No-go zones and a sheet limit need "${FORMAT_ZONES}".`;
+  }
+  if (maxSheets !== undefined && !(Number.isInteger(maxSheets) && maxSheets > 0)) return "The number of sheets is not right.";
+  if (keepOut === undefined) return null;
+  if (!Array.isArray(keepOut)) return "The no-go zones are not a list.";
+  for (const [i, z] of keepOut.entries()) {
+    const name = `No-go zone ${i + 1}`;
+    if (!z || typeof z !== "object") return `${name} is not right.`;
+    if (z.sheet !== undefined && !(Number.isInteger(z.sheet) && z.sheet >= 0 && z.sheet < MAX_COPIES)) return `${name}: the sheet is not right.`;
+    if (z.holes !== undefined && !Array.isArray(z.holes)) return `${name}: the holes are not a list.`;
+    try {
+      partPieces(z);
+    } catch (message) {
+      if (typeof message !== "string") throw message;
+      return `${name}: ${message}.`;
+    }
+  }
+  return null;
+}
+
 /** The text of an export (Nest's External tab or Sheet layout), or its parsed JSON. Gives { data } or { error }. */
 export function parseExport(text) {
   let d = text;
@@ -353,8 +380,8 @@ export function parseExport(text) {
   if (d.format === "nest-layout 2") {
     return { error: `This export is from an older Nest ("nest-layout 2"). Update Nest in your document and export again.` };
   }
-  if (d.format !== FORMAT) {
-    return { error: `This reads "${FORMAT}", and this export is ` +
+  if (d.format !== FORMAT && d.format !== FORMAT_ZONES) {
+    return { error: `This reads "${FORMAT}" and "${FORMAT_ZONES}", and this export is ` +
       (d.format === undefined ? "not from Nest or Sheet layout." : `"${String(d.format)}". Update the tool or the feature.`) };
   }
   if (d.units !== "mm") return { error: "The units must be mm." };
@@ -364,6 +391,8 @@ export function parseExport(text) {
     return { error: "The sheet size or margin is not right." };
   }
   if (!isNum(st.distance) || st.distance < 0) return { error: "The distance between parts is not right." };
+  const zones = zoneProblem(d);
+  if (zones) return { error: zones };
   if (!Array.isArray(d.parts) || !d.parts.length) return { error: "There are no parts in this export." };
   const seen = new Set();
   let total = 0;

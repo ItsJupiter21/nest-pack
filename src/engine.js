@@ -14,6 +14,9 @@ import { pack as svgnest } from "./packer.js";
 import * as sparrow from "./sparrow.js";
 
 export function pack(data, options) {
+  if (!sparrow.ready() && (data.settings.keepOut?.length || data.settings.maxSheets)) {
+    throw new Error("No-go zones and a sheet limit need WebAssembly, which can't run here.");
+  }
   return sparrow.ready() ? sparrow.pack(data, options) : svgnest(data, options);
 }
 

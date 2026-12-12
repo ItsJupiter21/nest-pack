@@ -5,7 +5,10 @@ export type Spline = { degree: number; knots: number[]; points: number[]; weight
 export type Loop = (number | Spline)[];
 
 export interface Sheet { width: number; height: number; margin: number }
-export interface Settings { sheet: Sheet; distance: number; grain?: string; [key: string]: unknown }
+export interface Settings { sheet: Sheet; distance: number; grain?: string; keepOut?: Zone[]; maxSheets?: number; [key: string]: unknown }
+/** "nest-layout 4": a no-go zone, in sheet coordinates (no part in it, or closer than the distance; its holes are free).
+ * sheet: from 0, left out: every sheet. */
+export interface Zone { sheet?: number; outline: Loop; holes?: Loop[] }
 export interface Part {
     id: string;
     copies: number;
@@ -18,7 +21,7 @@ export interface Part {
     outline: Loop;
     holes?: Loop[];
 }
-export interface ExportData { format: "nest-layout 3"; units: "mm"; settings: Settings; parts: Part[] }
+export interface ExportData { format: "nest-layout 3" | "nest-layout 4"; units: "mm"; settings: Settings; parts: Part[] }
 
 export interface Placement {
     id: string;
@@ -38,6 +41,8 @@ export interface Point { x: number; y: number; b: number }
 export interface Loops { outline: Point[]; holes: Point[][] }
 
 export const FORMAT: "nest-layout 3";
+/** FORMAT plus no-go zones (settings.keepOut) and a limit on the sheets (settings.maxSheets). */
+export const FORMAT_ZONES: "nest-layout 4";
 export const MAX_COPIES: number;
 export const COARSE: number;
 export const DENSE: number;
@@ -73,12 +78,12 @@ export function checkLayout(data: ExportData, layout: Layout | Placement[], minG
  * last one up to its rightmost part (the free strip is offcut, not waste). */
 export function lastSheetUse(data: ExportData, placed: CheckResult["placed"]): { sheet: number; covered: number; used: number; free: number; efficiency: number } | null;
 export function place(loop: Point[], angle: number, x: number, y: number, flip?: boolean, w?: number): Point[];
-export function gap(a: { outline: Point[]; holes: Point[][] }, b: { outline: Point[]; holes: Point[][] }): number;
+export function gap(a: { outline: Point[]; holes: Point[][] }, b: { outline: Point[]; holes: Point[][] }, limit?: number): number;
 /** The same as gap(), by comparing every piece with every piece: slow, for tests. */
 export function gapEveryPiece(a: { outline: Point[]; holes: Point[][] }, b: { outline: Point[]; holes: Point[][] }): number;
 export function area(loop: Point[]): number;
 export function box(loop: Point[]): { x0: number; y0: number; x1: number; y1: number };
-export function svg(data: ExportData, placed: PlacedPart[], sheets: number): string;
+export function svg(data: ExportData, placed: PlacedPart[], sheets: number, from?: number): string;
 
 export interface Best { layout: Layout; sheets: number; tries: number; tooBig: string[] }
 export interface Progress { tries: number; rejected: number }

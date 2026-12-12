@@ -6,6 +6,7 @@
 // bulge: 0 straight, else an arc, b = tan(sweep / 4), positive counterclockwise.
 
 import { angleAllowed, mirrorLoop, partLoops } from "./format.js";
+import { zoneArea, zonesOn } from "./zones.js";
 
 const TOL = 1e-6;
 const TAU = 2 * Math.PI;
@@ -211,9 +212,11 @@ const boxHas = (b, p) => p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y
 // least `best` apart are skipped: they cannot be closer.
 function loopsGap(A, B, best) {
   if (boxGap(A.box, B.box) >= best) return best;
+  // (most of a big loop, such as a no-go zone's, is nowhere near the other)
+  const near = best < Infinity ? B.pieces.filter((b) => boxGap(A.box, b.box) < best) : B.pieces;
   for (const a of A.pieces) {
     if (boxGap(a.box, B.box) >= best) continue;
-    for (const b of B.pieces) {
+    for (const b of near) {
       if (boxGap(a.box, b.box) >= best) continue;
       best = Math.min(best, pieceGap(a, b));
       if (best === 0) return 0;
@@ -227,10 +230,11 @@ function loopsGap(A, B, best) {
  * other. A hole only matters for a part that lies in it or crosses its edge, so their boxes meet: for a part outside
  * the other's outline, the outline is always nearer than any of its holes, and two holes are never nearer than the
  * outlines around them. So most holes (all the small ones) are skipped, with the same answer as gapEveryPiece().
+ * `limit`: distances from here on don't matter (the answer is then at most this), which is faster.
  */
-export function gap(A, B) {
+export function gap(A, B, limit = Infinity) {
   const pa = prep(A), pb = prep(B);
-  let best = loopsGap(pa.outline, pb.outline, Infinity);
+  let best = loopsGap(pa.outline, pb.outline, limit);
   if (best === 0) return 0;
   for (const h of pa.holes) if (boxesMeet(h.box, pb.outline.box)) best = loopsGap(h, pb.outline, best);
   for (const h of pb.holes) if (boxesMeet(h.box, pa.outline.box)) best = loopsGap(pa.outline, h, best);
@@ -263,7 +267,7 @@ function sameSettings(a, b) {
  * rightmost part), free (mm from the rightmost part to the margin: the packer keeps parts left, so the offcut is a
  * strip at the right), efficiency (0..1, the whole layout: every part's outline, holes included since nothing goes in
  * them, over the sheet area used: the earlier sheets inside their margins and the last one up to its rightmost part,
- * so the free strip counts as offcut, not waste) }. null when nothing is placed.
+ * so the free strip counts as offcut, not waste) }. No-go zones are no part of any sheet's area. null when nothing is placed.
  */
 export function lastSheetUse(data, placed) {
   if (!placed.length) return null;
@@ -272,11 +276,12 @@ export function lastSheetUse(data, placed) {
   const H = data.settings.sheet.height;
   const last = placed.filter((p) => p.sheet === sheet);
   const right = Math.max(...last.map((p) => p.box.x1));
-  const inside = W - 2 * m, room = inside * (H - 2 * m);
+  const inside = W - 2 * m, room = inside * (H - 2 * m) - zoneArea(data, sheet);
   const outlines = last.reduce((sum, p) => sum + Math.abs(area(p.outline)), 0);
   const all = placed.reduce((sum, p) => sum + Math.abs(area(p.outline)), 0);
   const height = H - 2 * m, lastWidth = Math.max(0, Math.min(inside, right - m));
-  const sheetArea = sheet * inside * height + lastWidth * height;
+  let sheetArea = sheet * inside * height + lastWidth * height - zoneArea(data, sheet, right);
+  for (let s = 0; s < sheet; s++) sheetArea -= zoneArea(data, s);
   return {
     sheet,
     covered: room > 0 ? Math.min(1, outlines / room) : 1,
@@ -341,6 +346,21 @@ export function checkLayout(data, layout, minGap) {
     placed.push(item);
   }
   const d = minGap === undefined ? data.settings.distance : minGap;
+  const zones = new Map((data.settings.keepOut || []).map((z) => {
+    const { outline, holes } = partLoops(z, "dense");
+    return [z, { outline, holes }];
+  }));
+  for (const item of placed) {
+    for (const z of zonesOn(data, item.sheet)) {
+      const g = gap(item, zones.get(z), d + 1);
+      if (g >= d - TOL && g > 0) continue;
+      const name = `no-go zone ${data.settings.keepOut.indexOf(z) + 1}`;
+      problems.push(g === 0 ? `"${item.id}" copy ${item.copy} overlaps ${name}.`
+        : `"${item.id}" copy ${item.copy} is ${g.toFixed(3)} mm from ${name}, closer than ${d} mm.`);
+    }
+  }
+  const limit = data.settings.maxSheets;
+  if (limit && placed.some((p) => p.sheet >= limit)) problems.push(`The layout uses more than ${limit} sheet${limit === 1 ? "" : "s"}.`);
   for (let i = 0; i < placed.length; i++) {
     for (let j = 0; j < i; j++) {
       const A = placed[i], B = placed[j];

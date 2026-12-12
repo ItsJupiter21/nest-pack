@@ -30,7 +30,9 @@ use sparrow::util::terminator::{BasicTerminator, Terminator};
 use std::time::Duration;
 
 pub mod fill;
+pub mod zones;
 pub use fill::{FillFrame, FillRequest, Filled, fill, fill_watching};
+pub use zones::KeepOut;
 
 /// mm more than the distance between parts and the margin, for rounding positions to 0.001 mm (nest-pack's EXTRA × 2).
 pub const SLACK: f64 = 0.01;
@@ -92,6 +94,12 @@ pub struct Request {
     /// The best layout so far: a pass that can't beat it stops (`Answer::cut`).
     #[serde(default)]
     pub bound: Option<Bound>,
+    /// No-go zones: at most one entry per sheet, and one for every other sheet.
+    #[serde(default)]
+    pub keep_out: Vec<KeepOut>,
+    /// The sheets there are (None: as many as it takes): what they can't take is left over.
+    #[serde(default)]
+    pub max_sheets: Option<usize>,
 }
 
 /// A layout to beat: its sheets, and how far right its last sheet reaches (sheet coordinates, mm, as the request's
@@ -183,7 +191,7 @@ impl Watch<'_, '_> {
     fn show(&mut self, sol: &SPSolution, stage: &'static str, part: Option<usize>) {
         let Some(sink) = self.sink.as_mut() else { return };
         let mut placements = self.done.clone();
-        placements.extend(placed(sol).iter().map(|p| to_layout(p, &self.parts[p.part], self.sheet, self.inset)));
+        placements.extend(placed(sol, self.parts).iter().map(|p| to_layout(p, &self.parts[p.part], self.sheet, self.inset)));
         sink(&Frame { sheet: self.sheet, stage, part, placements });
         self.last = Some(Instant::now());
     }
@@ -339,21 +347,24 @@ fn until(deadline: Instant) -> BasicTerminator {
 /// One sheet `length` long, filled from the copies in `instance`: first every copy that finds a clear spot (biggest
 /// first, sparrow's order), then the ones left over, each pushed in by sparrow's separator, which moves the parts
 /// apart again or gives up (the copy is then left for a later sheet). `effort`: how many failed pushes in a row end it.
+/// Items from `zones` on are no-go zones: they are put in first and stay put.
 #[allow(clippy::too_many_arguments)]
-fn fill_sheet(instance: &SPInstance, length: f32, samples: usize, effort: usize, iters: usize, workers: usize, rng: &mut Xoshiro256PlusPlus, deadline: Instant, watch: &mut Watch) -> Result<SPProblem> {
+fn fill_sheet(instance: &SPInstance, zones: usize, length: f32, samples: usize, effort: usize, iters: usize, workers: usize, rng: &mut Xoshiro256PlusPlus, deadline: Instant, watch: &mut Watch) -> Result<SPProblem> {
     let mut prob = SPProblem::new(instance.clone())?;
     prob.change_strip_width(length)?;
+    zones::place(&mut prob, zones);
+    let zoned = zones < instance.items.len();
     let key = |id: &usize| {
         let shape = instance.item(*id).shape_cd();
         std::cmp::Reverse(OrderedFloat(shape.surrogate().convex_hull_area * shape.diameter()))
     };
-    let mut order: Vec<usize> = (0..instance.items.len()).collect();
+    let mut order: Vec<usize> = (0..zones).collect();
     order.sort_by_cached_key(key);
     let order: Vec<usize> = order.into_iter().flat_map(|id| std::iter::repeat_n(id, instance.items[id].1)).collect();
     let mut rest = Vec::new();
     let bbox = prob.layout().container().outer_cd().bbox();
     let sheet_area = bbox.width() * bbox.height();
-    let mut used = 0.0;
+    let mut used: f32 = prob.layout().placed_items().values().map(|pi| pi.item().shape_cd().area()).sum(); // (the zones)
     let mut sample_config = LBF_SAMPLE_CONFIG;
     sample_config.n_container_samples = samples;
     for idx in order {
@@ -391,10 +402,15 @@ fn fill_sheet(instance: &SPInstance, length: f32, samples: usize, effort: usize,
         if watch.due() {
             watch.show(&prob.save(), "push", part);
         }
-        let mut sep = Separator::new(prob, Xoshiro256PlusPlus::seed_from_u64(rng.next_u64()), push_config(workers, iters));
-        sep.separate(&until(deadline), &mut Seen { watch, stage: "push", part });
-        let clear = sep.ct.get_total_loss() == 0.0;
-        prob = sep.prob;
+        let clear = if zoned {
+            zones::separate(&mut prob, zones, iters, rng, &until(deadline), &mut Seen { watch, stage: "push", part })
+        } else {
+            let mut sep = Separator::new(prob, Xoshiro256PlusPlus::seed_from_u64(rng.next_u64()), push_config(workers, iters));
+            sep.separate(&until(deadline), &mut Seen { watch, stage: "push", part });
+            let clear = sep.ct.get_total_loss() == 0.0;
+            prob = sep.prob;
+            clear
+        };
         if clear {
             fails = 0;
         } else {
@@ -442,12 +458,13 @@ fn rightmost(these: &[Placed], parts: &[Part]) -> f64 {
     these.iter().map(|p| parts[p.part].outline.iter().map(|q| transform(p, q[0], q[1]).0).fold(f64::MIN, f64::max)).fold(0.0, f64::max)
 }
 
-/// The copies in a sheet's solution, as jagua-rs exports them.
-fn placed(prob_solution: &SPSolution) -> Vec<Placed> {
+/// The copies in a sheet's solution, as jagua-rs exports them (without the no-go zones, numbered after the parts).
+fn placed(prob_solution: &SPSolution, parts: &[Part]) -> Vec<Placed> {
     let out = jagua_rs::probs::spp::io::export(prob_solution, *sparrow::EPOCH);
     out.layout
         .placed_items
         .iter()
+        .filter(|pi| (pi.item_id as usize) < parts.len())
         .map(|pi| Placed {
             part: pi.item_id as usize,
             reflected: pi.transformation.reflected,
@@ -497,33 +514,52 @@ pub fn solve_watching(req: &Request, frames: Option<&mut dyn FnMut(&Frame)>) -> 
     }).collect();
     let (inside_w, inside_h) = (req.sheet.width - 2.0 * req.sheet.margin, req.sheet.height - 2.0 * req.sheet.margin);
     let mut cut = false;
-    while left.iter().any(|&c| c > 0) {
+    // (the sheets after the last one with zones of its own are all the same)
+    let same_from = req.keep_out.iter().filter_map(|k| k.sheet).map(|s| s + 1).max().unwrap_or(0);
+    while left.iter().any(|&c| c > 0) && req.max_sheets.is_none_or(|most| sheet < most) {
         if let Some(b) = req.bound {
             let need: f64 = left.iter().zip(&areas).map(|(&c, a)| c as f64 * a).sum();
-            let room = (b.sheets as f64 - 1.0 - sheet as f64) * inside_w * inside_h + (b.right - req.sheet.margin).max(0.0) * inside_h;
+            // (a zone on the last sheet is not taken off: the bound is only weaker for it)
+            let zoned: f64 = (sheet..b.sheets.saturating_sub(1)).filter_map(|s| zones::on(&req.keep_out, s)).map(|k| k.area).sum();
+            let room = (b.sheets as f64 - 1.0 - sheet as f64) * inside_w * inside_h + (b.right - req.sheet.margin).max(0.0) * inside_h - zoned;
             if need > room {
                 cut = true;
                 break;
             }
         }
         let t0 = Instant::now();
-        let items = all.items.iter().map(|(item, _)| (item.clone(), left[item.external_id() as usize] as usize)).collect();
+        let mut items: Vec<_> = all.items.iter().map(|(item, _)| (item.clone(), left[item.external_id() as usize] as usize)).collect();
+        let n_parts: usize = items.iter().map(|(_, n)| n).sum();
+        let first_zone = items.len();
+        if let Some(k) = zones::on(&req.keep_out, sheet) {
+            // (external ids after the parts': `placed` goes by them)
+            items.extend(zones::items(k, first_zone, req.parts.len(), inset)?.into_iter().map(|item| (item, 1)));
+        }
+        let zoned = first_zone < items.len();
         let inst = SPInstance::new(items, all.base_strip);
-        let n_parts = inst.total_item_qty();
         watch.sheet = sheet;
-        let prob = fill_sheet(&inst, length as f32, req.samples, req.effort, req.iters, req.workers, &mut rng, deadline, &mut watch)?;
+        let prob = fill_sheet(&inst, first_zone, length as f32, req.samples, req.effort, req.iters, req.workers, &mut rng, deadline, &mut watch)?;
         let mut solution = prob.save();
         let mut press = None;
-        if prob.n_placed_items() == 0 {
+        let in_it = if zoned { zones::n_parts(&prob, first_zone) } else { prob.n_placed_items() };
+        if in_it == 0 && sheet < same_from {
+            sheet += 1; // its zones leave no room: a later sheet may have some
+            continue;
+        }
+        if in_it == 0 {
             break; // nothing fits on a sheet: leave the rest unplaced
         }
-        if prob.n_placed_items() == n_parts && req.compress > 0 {
+        if in_it == n_parts && req.compress > 0 {
             // the last sheet: pressed towards x = 0, for a clean strip at the right
-            let (before, t1) = (rightmost(&placed(&solution), &req.parts), Instant::now());
-            solution = press_left(prob, req.compress, req.iters, req.workers, &mut rng, deadline, &mut watch)?;
+            let (before, t1) = (rightmost(&placed(&solution, &req.parts), &req.parts), Instant::now());
+            solution = if zoned {
+                zones::press_left(prob, first_zone, req.compress, req.iters, &mut rng, deadline, &mut watch)?
+            } else {
+                press_left(prob, req.compress, req.iters, req.workers, &mut rng, deadline, &mut watch)?
+            };
             press = Some((before + inset, t1.elapsed().as_secs_f64()));
         }
-        let these = placed(&solution);
+        let these = placed(&solution, &req.parts);
         for p in &these {
             placements.push(to_layout(p, &req.parts[p.part], sheet, inset));
             left[p.part] -= 1;
@@ -536,6 +572,8 @@ pub fn solve_watching(req: &Request, frames: Option<&mut dyn FnMut(&Frame)>) -> 
         sheet += 1;
     }
     let unplaced = if cut { Vec::new() } else { left.iter().enumerate().flat_map(|(i, &c)| std::iter::repeat_n(i, c as usize)).collect() };
+    // (sheets passed over at the end, with nothing on them, don't count)
+    let sheet = if cut { sheet } else { placements.iter().map(|p: &Placement| p.sheet + 1).max().unwrap_or(0) };
     Ok(Answer { sheets: sheet, placements, unplaced, rounds, cut })
 }
 

@@ -95,6 +95,7 @@ footer { padding-top: 1.6rem !important; padding-bottom: 2rem !important; font-s
 .nestview svg { display: block; width: 100%; height: auto; max-height: 75vh; }
 .nestview svg + svg { margin-top: 1.5rem; }
 .nestview .sheet { fill: var(--card); stroke: var(--soft); stroke-width: 1.5; }
+.nestview .zone { fill: var(--soft); fill-opacity: 0.25; stroke: var(--soft); stroke-width: 1; }
 .nestview .margin { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 8 6; }
 .nestview .sheetname { fill: var(--soft); font: 700 24px system-ui, sans-serif; }
 .nestview .part { fill-rule: evenodd; stroke-width: 1.5; }

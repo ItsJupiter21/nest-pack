@@ -125,7 +125,7 @@ function drawLive(frame) {
   const H = data.settings.sheet.height;
   const ring = (r) => "M" + r.map((q) => `${+q.x.toFixed(1)} ${+(34 + H - q.y).toFixed(1)}`).join("L") + "Z";
   const marks = items.clash.length ? `<path class="clash" fill-rule="nonzero" d="${items.clash.map(ring).join("")}"/>` : "";
-  $("nestliveview").innerHTML = svg(data, items, 1).replace(">Sheet 1<", `>Sheet ${frame.sheet + 1}<`).replace(/<\/svg>$/, `${marks}</svg>`);
+  $("nestliveview").innerHTML = svg(data, items, 1, frame.sheet).replace(">Sheet 1<", `>Sheet ${frame.sheet + 1}<`).replace(/<\/svg>$/, `${marks}</svg>`);
   // (one short line of about the same length whatever happens, so the page doesn't jump: the part's name and the
   // overlaps are in the picture)
   const line = $("nestlivestate");

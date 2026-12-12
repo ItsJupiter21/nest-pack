@@ -1,7 +1,7 @@
 // nest-pack: packs the parts of Onshape's Sheet layout export (format "nest-layout 3") onto sheets, in web workers,
 // and checks layouts before they go back. See README.md.
 
-export { FORMAT, MAX_COPIES, COARSE, DENSE, parseExport, partLoops, sampleLoops, mirrorLoop, loopPolygon, splineAt, allowedAngles, angleAllowed } from "./format.js";
+export { FORMAT, FORMAT_ZONES, MAX_COPIES, COARSE, DENSE, parseExport, partLoops, sampleLoops, mirrorLoop, loopPolygon, splineAt, allowedAngles, angleAllowed } from "./format.js";
 export { checkLayout, lastSheetUse, place, gap, gapEveryPiece, area, box, MAX_LAYOUT_TEXT } from "./check.js";
 export { pack, QUIET, LEVELS, EARLIER_SHEETS } from "./packer.js";
 export { svg } from "./draw.js";

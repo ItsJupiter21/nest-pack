@@ -1,5 +1,7 @@
 // Draws placed parts on their sheets, as SVG text, arcs as arcs. y up on the sheet, so it is flipped here.
 
+import { zoneLoops } from "./zones.js";
+
 const TITLE = 34;           // mm above each sheet, for its name
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -7,9 +9,10 @@ const n = (v) => +v.toFixed(2);
 
 /**
  * data: a parsed export. placed: from checkLayout. sheets: how many to draw (at least the ones used). One <svg> per
- * sheet. Classes: sheetname, sheet, margin, part k0..k5, label.
+ * sheet. Classes: sheetname, sheet, margin, zone (the no-go zones), part k0..k5, label. `from`: the sheet the first one
+ * drawn is, for its no-go zones (a caller that draws one sheet of a layout as the first).
  */
-export function svg(data, placed, sheets) {
+export function svg(data, placed, sheets, from = 0) {
   const W = data.settings.sheet.width, H = data.settings.sheet.height, m = data.settings.sheet.margin;
   const count = Math.max(sheets || 1, ...placed.map((p) => p.sheet + 1));
   const kinds = new Map(data.parts.map((p, i) => [p.id, i % 6]));
@@ -29,6 +32,11 @@ export function svg(data, placed, sheets) {
     out.push(`<text class="sheetname" x="0" y="${top - 10}">Sheet ${s + 1}</text>`);
     out.push(`<rect class="sheet" x="0" y="${top}" width="${W}" height="${H}"/>`);
     out.push(`<rect class="margin" x="${m}" y="${top + m}" width="${W - 2 * m}" height="${H - 2 * m}"/>`);
+    const zones = zoneLoops(data, s + from);
+    if (zones.length) {
+      // (filled here too, lightly, for a page without a style for them)
+      out.push(`<path class="zone" fill="currentColor" fill-opacity="0.15" fill-rule="evenodd" d="${zones.map(ring).join("")}"><title>No-go zone</title></path>`);
+    }
     for (const p of placed.filter((q) => q.sheet === s)) {
       const d = ring(p.outline) + p.holes.map(ring).join("");
       // (p.mark: a class of the caller's, e.g. the page's "hot" for parts overlapping in a watched frame)

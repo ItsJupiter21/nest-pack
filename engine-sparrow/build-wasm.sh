@@ -9,7 +9,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$here"
 cargo build --release --lib --target wasm32-unknown-unknown
-wasm-bindgen --target web --no-typescript --out-dir "$tmp" target/wasm32-unknown-unknown/release/nest_pack_sparrow.wasm
+built="${CARGO_TARGET_DIR:-target}"
+wasm-bindgen --target web --no-typescript --out-dir "$tmp" "$built"/wasm32-unknown-unknown/release/nest_pack_sparrow.wasm
 mkdir -p "$out"
 # The glue's default "fetch the .wasm next to me" would make bundlers look for a file that isn't shipped: it goes.
 {
