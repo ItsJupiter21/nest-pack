@@ -40,6 +40,7 @@ export interface Layout { settings: Settings; placements: Placement[] }
 export interface Point { x: number; y: number; b: number }
 export interface Loops { outline: Point[]; holes: Point[][] }
 
+/** Being deprecated: new features write FORMAT_ZONES ("nest-layout 4"). Still read. */
 export const FORMAT: "nest-layout 3";
 /** FORMAT plus no-go zones (settings.keepOut) and a limit on the sheets (settings.maxSheets). */
 export const FORMAT_ZONES: "nest-layout 4";
@@ -86,6 +87,8 @@ export function gapEveryPiece(a: { outline: Point[]; holes: Point[][] }, b: { ou
 export function area(loop: Point[]): number;
 export function box(loop: Point[]): { x0: number; y0: number; x1: number; y1: number };
 export function svg(data: ExportData, placed: PlacedPart[], sheets: number, from?: number): string;
+/** A frame of startNesting's onFrame as one <svg>: overlapping parts get class "hot", where they overlap class "clash". */
+export function frameSvg(data: ExportData, frame: Frame): string;
 
 export interface Best {
     layout: Layout;
@@ -158,7 +161,7 @@ export interface NestOptions {
     seed?: number | string;
     /** Workers in all (default: the cores but one, at least 2). Hosts that share the page should use fewer. */
     workers?: number;
-    /** The older way to say workers - 1. */
+    /** @deprecated Use workers (this plus 1). */
     helpers?: number;
     /** A Worker of nest-pack's one worker file ("nest-pack/worker"), for hosts whose bundler builds workers itself. */
     createWorker?: () => Worker;

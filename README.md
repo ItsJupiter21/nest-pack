@@ -3,7 +3,7 @@
 **Try it: https://itsjupiter21.github.io/nest-pack/**
 
 Packs flat parts onto sheets for CNC cutting, from the export of Onshape's **Nest** and **Sheet layout** features (format
-`nest-layout 3`, or `nest-layout 4` with no-go zones, documented in [`FORMAT.md`](FORMAT.md), which is enough to write another layout tool or feature). It runs in the browser, in web
+`nest-layout 4`, or the older `nest-layout 3`, which is being deprecated; documented in [`FORMAT.md`](FORMAT.md), which is enough to write another layout tool or feature). It runs in the browser, in web
 workers, and checks every layout before handing it back. Plain ES modules, no build step for hosts, no dependencies (the
 engine's WebAssembly is built in `engine-sparrow/` and committed, inlined, in `src/sparrow/`).
 

@@ -85,7 +85,7 @@ Each box holds up to 100,000 characters (six side plates take about 4,000). An a
 
 [`FORMAT.md`](../FORMAT.md) says all of it: the export, the layout, how a part is placed, and what it takes to write a layout
 tool or a feature. What follows is only how these features fill it in (`forTool` and `layout`, or Sheet layout's attribute
-and parameter). They write `nest-layout 3`; no-go zones and a sheet limit (`nest-layout 4`) have no setting here yet.
+and parameter). They still write `nest-layout 3`, which is being deprecated (new features write 4); no-go zones and a sheet limit (`nest-layout 4`) have no setting here yet.
 
 - `outline`: Sheet layout and Nest's External tab export each part turned as it lies in its Part Studio (along its grain when
   it keeps one): the layout tool turns the parts itself. (Nest's own packer packs boxes, so it turns each part to its box of

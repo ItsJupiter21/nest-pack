@@ -13,6 +13,9 @@ This file is all you need to write either side. "Must" is a rule the other side 
 - [The layout](#the-layout) · [Placing a part](#placing-a-part) · [What a layout must keep to](#what-a-layout-must-keep-to)
 - [Writing a layout tool](#writing-a-layout-tool) · [Writing a feature](#writing-a-feature) · [A whole example](#a-whole-example)
 
+> **`nest-layout 3` is being deprecated: don't use it for anything new.** New features write `nest-layout 4`, with or without its
+> new settings. Layout tools read both for now, as existing features still write 3. Everything else is the same in both.
+
 ## Conventions
 
 - JSON, UTF-8. Lengths are **millimetres**, angles **degrees, counterclockwise**. **x points right, y points up.**
@@ -24,12 +27,12 @@ This file is all you need to write either side. "Must" is a rule the other side 
 ## The export
 
 ```
-{ "format": "nest-layout 3", "units": "mm", "settings": { ... }, "parts": [ ... ] }
+{ "format": "nest-layout 4", "units": "mm", "settings": { ... }, "parts": [ ... ] }
 ```
 
 | Field | | |
 | --- | --- | --- |
-| `format` | required | `"nest-layout 3"`, or `"nest-layout 4"` when the settings use [`keepOut` or `maxSheets`](#no-go-zones-and-the-sheet-limit-nest-layout-4). |
+| `format` | required | `"nest-layout 4"`. Older features write `"nest-layout 3"`, which has no [`keepOut` or `maxSheets`](#no-go-zones-and-the-sheet-limit-nest-layout-4). |
 | `units` | required | `"mm"`, always. |
 | `settings.sheet` | required | `{ "width", "height", "margin" }`. Every sheet is this size. Width and height over 0, margin 0 or more and less than half of each. |
 | `settings.distance` | required | The smallest gap between two parts, 0 or more. |
@@ -55,7 +58,7 @@ flattening curves are the layout tool's job.
 
 **Reading versions:** refuse a `format` you don't know, and say which ones you read. Never read a newer one as an older
 one: you would miss rules, such as no-go zones. A `nest-layout 3` with `keepOut` or `maxSheets` in it, even empty, is a mistake: refuse it.
-A `nest-layout 4` without either is a plain `nest-layout 3`.
+Apart from those two settings, 3 and 4 are read the same way.
 
 ## Loops
 
@@ -135,8 +138,7 @@ function splinePoint({ degree: p, knots, points, weights }, u) {
 
 ## No-go zones and the sheet limit (`nest-layout 4`)
 
-`nest-layout 4` is `nest-layout 3` plus two optional settings. Write 4 only when you use one of them, so that older tools
-still read the rest.
+Two optional settings, new in `nest-layout 4`.
 
 **`settings.keepOut`**: a list of places where no part may lie: an area already used, a clamp, or everything outside a sheet
 that isn't a rectangle.

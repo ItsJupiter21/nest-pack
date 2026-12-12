@@ -1,8 +1,8 @@
 # Using nest-pack in your own tool
 
 nest-pack packs flat parts onto sheets, in the browser, in web workers. You give it an [export](FORMAT.md#the-export), it gives
-back better and better [layouts](FORMAT.md#the-layout). This file is the whole public API: what the
-[nest-pack page](https://itsjupiter21.github.io/nest-pack/) uses, and what your tool can rely on.
+back better and better [layouts](FORMAT.md#the-layout). This file is the whole public API. The
+[nest-pack page](https://itsjupiter21.github.io/nest-pack/) uses only what is promised here, so your tool can do all that it does.
 
 - [Quick start](#quick-start) · [Installing](#installing) · [What stays the same](#what-stays-the-same)
 - [`parseExport`](#parseexport) · [`startNesting`](#startnesting) · [`checkLayout`](#checklayout) · [`svg`](#svg) · [`lastSheetUse`](#lastsheetuse) · [`canWatch`](#canwatch)
@@ -88,7 +88,7 @@ Everything else.
 Reads an export: JSON text, or the object itself. `error` is a sentence to show to the user; it never throws. Pass `data` to the
 other functions as it is, and don't change it.
 
-It reads `nest-layout 3` and `nest-layout 4`, exported as `FORMAT` and `FORMAT_ZONES`, and at most 1000 copies in all (`MAX_COPIES`).
+It reads `nest-layout 3` and `nest-layout 4`, exported as `FORMAT` and `FORMAT_ZONES` (3 is being deprecated: new features write 4), and at most 1000 copies in all (`MAX_COPIES`).
 
 ## startNesting
 
@@ -107,7 +107,7 @@ Starts packing in workers and returns at once. All options are optional:
 | `createWorker()` | nest-pack's own file | Gives a new Worker of `nest-pack/worker` ([bundlers](#installing)). Called once per worker. |
 | `onFrame`, `watching` | | [Watching it work](#watching-it-work). |
 
-`helpers` is the older way to say `workers` − 1; it still works.
+`helpers` (`workers` − 1) is deprecated: it still works, but use `workers`.
 
 **`best`**, what `onBest` gets:
 
@@ -186,7 +186,9 @@ Give `onFrame` to show the packing as it happens. One worker does the watched pa
 | `press` | The last sheet is pressed together. |
 | `fill`, `full` | With `partsInHoles`: `part` went into a hole, or no more fit. Also has `host`, `copy` and `inside`: whose hole, which copy, and how many are in it. |
 
-- **A frame's `layout` is only for showing.** Parts overlap in it. Draw it with `svg(data, checkLayout(data, frame.layout).placed, 1)`, and ignore the problems.
+- **`frameSvg(data, frame)`** → text: the sheet being filled, drawn as [`svg`](#svg) does. Parts that overlap also get the class `hot`, and a `clash`
+  path, red unless you style it, lies over where they do.
+- **A frame's `layout` is only for showing.** Parts overlap in it.
 - Frames come faster than you can draw: keep the latest and draw it in `requestAnimationFrame`.
 - `watching: false` starts without frames; the run's `watch(true)` and `watch(false)` switch them, from the next pass on.
 - Expect new stages in later versions.

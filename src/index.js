@@ -5,6 +5,7 @@ export { FORMAT, FORMAT_ZONES, MAX_COPIES, COARSE, DENSE, parseExport, partLoops
 export { checkLayout, lastSheetUse, place, gap, gapEveryPiece, area, box, MAX_LAYOUT_TEXT } from "./check.js";
 export { pack, QUIET, LEVELS, EARLIER_SHEETS } from "./packer.js";
 export { svg } from "./draw.js";
+export { frameSvg } from "./frame.js";
 
 /** The host API's version: what API.md promises. Bumped only when that changes. */
 export const API_VERSION = 1;

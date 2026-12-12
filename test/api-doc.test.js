@@ -29,6 +29,26 @@ test("API.md: the values it names", () => {
   for (const o of options) { assert.match(doc, new RegExp(`\`${o}\\b`), o); assert.match(types, new RegExp(`\\b${o}\\?:`), o); }
 });
 
+test("the page uses only what API.md promises", () => {
+  const [stable] = doc.split("\n## Without workers");
+  for (const file of ["site/page.js", "index.html"]) {
+    const text = read(file);
+    assert.deepEqual([...text.matchAll(/["'(]([^"'()\s]*src\/[^"'()\s]*)["')]/g)].map((m) => m[1]).filter((f) => f !== "../src/index.js" && !/^site\//.test(f)), [], file);
+    for (const [, names] of text.matchAll(/import \{([^}]*)\} from "\.\.\/src\/index\.js"/g)) {
+      for (const name of names.split(",").map((n) => n.trim())) assert.match(stable, new RegExp(`\`${name}\\(`), name);
+    }
+  }
+});
+
+test("frameSvg: clashing parts are marked, clear ones aren't", () => {
+  const data = nestPack.parseExport(exportOf([lPart({ copies: 2 })])).data, [part] = data.parts;
+  const frame = (x) => ({ pass: 1, sheet: 1, stage: "push", part: part.id, layout: { settings: data.settings, placements: [0, x].map((dx, copy) =>
+    ({ id: part.id, copy, sheet: 1, x: 50 + dx, y: 50, angle: 0, check: part.check })) } });
+  const hot = nestPack.frameSvg(data, frame(5)), clear = nestPack.frameSvg(data, frame(part.w + data.settings.distance + 1));
+  assert.deepEqual([hot.match(/ hot"/g)?.length, /class="clash"/.test(hot), />Sheet 2</.test(hot)], [2, true, true]);
+  assert.deepEqual([/ hot"/.test(clear), /class="clash"/.test(clear), clear.match(/class="part/g).length], [false, false, 2]);
+});
+
 test("API.md: links lead somewhere", () => {
   const slug = (h) => h.toLowerCase().replace(/[`]/g, "").replace(/[^\w\- ]/g, "").trim().replace(/ /g, "-");
   const anchors = (text) => new Set([...text.matchAll(/^#+ (.*)$/gm)].map((m) => slug(m[1])));

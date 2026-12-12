@@ -2,7 +2,7 @@
 
 import { zoneLoops } from "./zones.js";
 
-const TITLE = 34;           // mm above each sheet, for its name
+export const TITLE = 34;           // mm above each sheet, for its name
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const n = (v) => +v.toFixed(2);
