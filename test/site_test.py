@@ -221,6 +221,13 @@ async def steps(browser, url, export, seconds):
     # Watching it work: canWatch() on the page itself (its own CSP must let WebAssembly compile), frames drawn.
     yield "canWatch() is true on the page", await browser.js(
         "(async () => (await import(new URL('src/index.js', document.baseURI).href)).canWatch())()") is True
+    await browser.js("(() => { document.getElementById('neststop').click(); return true; })()")
+    await browser.js("(() => { document.getElementById('nesttexas').click(); return true; })()")
+    texas = await wait_for(browser, "/of 160 parts on 1 sheet/.test(document.getElementById('nesthead').textContent) && document.getElementById('nesthead').textContent", 90)
+    yield f"Long Islands in Texas: packs one sheet round its no-go zone ({texas})", bool(texas) and isinstance(texas, str)
+    live = await wait_for(browser, "document.getElementById('nestlive').open && !!document.querySelector('#nestliveview svg .zone')", 60)
+    yield "... with Watch it work open, Texas drawn in it", live is True
+    await browser.js("(() => { document.getElementById('neststop').click(); document.getElementById('nestlive').open = false; return true; })()")
     await browser.go("about:blank")
     await browser.open_link(url + "#watch")
     seen = await wait_for(browser, "!!document.querySelector('#nestliveview svg')", 60)

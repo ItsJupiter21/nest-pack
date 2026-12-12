@@ -1,17 +1,19 @@
 // The nest-pack page: paste the export from Nest's External tab (or open its Link), nest it with nest-pack (../src/,
 // the same files as the package), show the best layout so far.
 import { parseExport, startNesting, canWatch, checkLayout, lastSheetUse, svg, partLoops, place, box, gap } from "../src/index.js";
+import { zonesOn } from "../src/zones.js";
 import { ClipperLib } from "../src/vendor/clipper.js";
 
 const $ = (id) => document.getElementById(id);
 
 // #nest=<export> (the Link box in Nest's External tab) fills in the export and starts nesting. The address then goes
 // back to the plain page, so a reload or a bookmark does not carry the parts. #demo loads the demo, and stays; #watch
-// loads it with Watch it work open.
+// loads it with Watch it work open; #texas loads Long Islands in Texas, also with it open.
 function fromHash() {
   const hash = location.hash;
   if (hash === "#demo") { loadDemo(); return; }
   if (hash === "#watch") { $("nestlive").open = true; loadDemo(); return; }
+  if (hash === "#texas") { loadTexas(); return; }
   if (!hash.startsWith("#nest=")) return;
   history.replaceState(null, "", location.pathname + location.search);
   let text = hash.slice("#nest=".length);
@@ -61,10 +63,20 @@ let playingPass = -1;
 /** ms each kind of step stays on screen. */
 const STEP_MS = { place: 45, push: 170, press: 60, "gave up": 1200, fill: 70, full: 250 };
 
-/** Where two placed copies clash: each grown by half the spacing, where they overlap (polygons, mm). */
+/** The no-go zones of a sheet as { outline, holes }, the same objects each time (what is worked out for them is kept). */
+const zoneItems = new WeakMap();
+function zonesAt(sheet) {
+  return zonesOn(data, sheet).map((z) => {
+    if (!zoneItems.has(z)) zoneItems.set(z, { ...partLoops(z, "coarse") });
+    return zoneItems.get(z);
+  });
+}
+
+/** Where two placed copies (or a copy and a no-go zone) clash: each grown by half the spacing, where they overlap (polygons, mm). */
 function clash(a, b, d) {
   const S = 1000; // (Clipper works in integers: µm)
   const region = (it) => {
+    if (it.region) return it.region;       // (a zone's is kept: it doesn't move)
     const rings = [it.outline, ...it.holes].map((r, i) => {
       const path = r.map((q) => ({ X: Math.round(q.x * S), Y: Math.round(q.y * S) }));
       // (outline one way round, holes the other, as the offset reads them)
@@ -77,6 +89,7 @@ function clash(a, b, d) {
     offset.Execute(out, (d / 2) * S);
     return out;
   };
+  if (!b.box) b.region = region(b);
   const c = new ClipperLib.Clipper();
   c.AddPaths(region(a), ClipperLib.PolyType.ptSubject, true);
   c.AddPaths(region(b), ClipperLib.PolyType.ptClip, true);
@@ -86,7 +99,7 @@ function clash(a, b, d) {
 }
 
 /**
- * A frame's copies on its sheet, placed, each with mark "hot" when it overlaps another (or is too close to it); and
+ * A frame's copies on its sheet, placed, each with mark "hot" when it overlaps another or a no-go zone (or is too close to it); and
  * where they clash (`items.clash`, polygons).
  */
 function framePlaced(frame) {
@@ -105,13 +118,20 @@ function framePlaced(frame) {
   // (the fill only puts parts where they are clear: and its contents lie inside their host's outline)
   const clashes = [];
   if (frame.stage === "fill" || frame.stage === "full") { items.clash = clashes; return items; }
+  const zones = zonesAt(frame.sheet);
   for (let i = 0; i < items.length; i++) {
     for (let j = i + 1; j < items.length; j++) {
       const a = items[i].box, b = items[j].box;
       if (a.x0 > b.x1 + d || b.x0 > a.x1 + d || a.y0 > b.y1 + d || b.y0 > a.y1 + d) continue;
-      if (gap(items[i], items[j]) < d - 0.05) {
+      if (gap(items[i], items[j], d) < d - 0.05) {
         items[i].mark = items[j].mark = "hot";
         clashes.push(...clash(items[i], items[j], d));
+      }
+    }
+    for (const zone of zones) {
+      if (gap(items[i], zone, d) < d - 0.05) {
+        items[i].mark = "hot";
+        clashes.push(...clash(items[i], zone, d));
       }
     }
   }
@@ -247,6 +267,9 @@ function start() {
   const text = $("nestin").value.trim();
   const parsed = parseExport(text);
   if (parsed.error && cutOff(text)) parsed.error = cutOffMessage(text);
+  if (!parsed.error && !canWatch() && (parsed.data.settings.keepOut?.length || parsed.data.settings.maxSheets)) {
+    parsed.error = "No-go zones and a limit on the sheets need WebAssembly, which is off in this browser.";
+  }
   if (parsed.error) {
     $("nestcard").hidden = true;
     $("nestproblem").textContent = parsed.error;
@@ -307,10 +330,10 @@ function start() {
 }
 
 $("nestgo").addEventListener("click", start);
-// The demo: a robot's plates, as Nest exports them.
-async function loadDemo() {
+// The demo: a robot's plates, as Nest exports them. (Or another export in site/.)
+async function loadDemo(file = "demo.json") {
   try {
-    const response = await fetch(new URL("demo.json", import.meta.url));
+    const response = await fetch(new URL(file, import.meta.url));
     if (!response.ok) throw new Error(response.statusText);
     $("nestin").value = (await response.text()).trim();
   } catch {
@@ -320,7 +343,14 @@ async function loadDemo() {
   }
   start();
 }
-$("nestdemo").addEventListener("click", loadDemo);
+$("nestdemo").addEventListener("click", () => loadDemo());
+// How many Long Islands fit in Texas: one sheet, everything outside Texas a no-go zone, 1 mm = 1 km. 160 of them have
+// Texas's area. Outlines: US Census Bureau cartographic boundaries (1:500,000, 2023), drawn equal-area.
+function loadTexas() {
+  $("nestlive").open = true;
+  loadDemo("demo-texas.json");
+}
+$("nesttexas").addEventListener("click", loadTexas);
 // Watch it work, opened or closed: frames from the next pass on, or none.
 function watchToggled() {
   const open = $("nestlive").open;

@@ -28,7 +28,7 @@ this repo and that document are the two places they live; the files here are wha
 
 https://itsjupiter21.github.io/nest-pack/ : paste the export from Nest's External tab (or open Nest's Link,
 `#nest=<export>`), nest it, and copy the layout back into Nest. Everything runs in the browser. The page is
-`index.html` and `site/` in this repo, served by GitHub Pages from `master` (root); it loads `src/` as it is, so the
+`index.html` and `site/` (`demo.json` and `demo-texas.json`: the demos; Texas and Long Island are US Census Bureau outlines, public domain) in this repo, served by GitHub Pages from `master` (root); it loads `src/` as it is, so the
 page always runs this version of nest-pack.
 
 ## What it does with an export
