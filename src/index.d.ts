@@ -48,9 +48,11 @@ export const COARSE: number;
 export const DENSE: number;
 export const MAX_LAYOUT_TEXT: number;
 export const QUIET: number;
+export const LEVELS: number[];
+export const EARLIER_SHEETS: number;
 
 export function parseExport(text: string | object): { data: ExportData; error?: undefined } | { data?: undefined; error: string };
-export function partLoops(part: Part, kind?: "coarse" | "dense"): Loops;
+export function partLoops(part: Part, kind?: "coarse" | "dense" | number): Loops;
 export function sampleLoops(part: Part, count?: number): { outline: { x: number; y: number }[]; holes: { x: number; y: number }[][] };
 export function mirrorLoop(loop: Point[], w: number): Point[];
 export function loopPolygon(loop: Loop, options?: { tol?: number; keepArcs?: boolean; hole?: boolean }): Point[];
@@ -85,7 +87,15 @@ export function area(loop: Point[]): number;
 export function box(loop: Point[]): { x0: number; y0: number; x1: number; y1: number };
 export function svg(data: ExportData, placed: PlacedPart[], sheets: number, from?: number): string;
 
-export interface Best { layout: Layout; sheets: number; tries: number; tooBig: string[] }
+export interface Best {
+    layout: Layout;
+    sheets: number;
+    tries: number;
+    tooBig: string[];
+    /** Not part of the stable API: which engine gave it ("sparrow"), or the fallback packer's tolerance. */
+    engine?: string;
+    tolerance?: number;
+}
 export interface Progress { tries: number; rejected: number }
 export function pack(
     data: ExportData,
@@ -113,15 +123,26 @@ export interface NestResult {
     /** No part fits on the sheet. */
     none: boolean;
 }
-/** The host API's version (README "Stable API"). */
+/** The host API's version (API.md). */
 export const API_VERSION: 1;
 /**
  * A watched pass right now (startNesting's onFrame): the sheets done and the one being filled. Its parts may overlap
  * while they are moved apart, so it is for showing only, never a layout for Onshape. stage: "place" (copies put where
  * they fit), "push" (a copy pushed in, the others moved aside), "gave up" (that copy waits for a later sheet),
- * "press" (the last sheet pressed towards x = 0); part: the id being pushed in or given up on.
+ * "press" (the last sheet pressed towards x = 0), and with partsInHoles "fill" (part went in a hole) and "full" (no room
+ * left for it); part: the id being pushed in or given up on.
  */
-export interface Frame { pass: number; sheet: number; stage: "place" | "push" | "gave up" | "press"; part: string | null; layout: Layout }
+export interface Frame {
+    pass: number;
+    sheet: number;
+    stage: "place" | "push" | "gave up" | "press" | "fill" | "full";
+    part: string | null;
+    layout: Layout;
+    /** With "fill" and "full" (partsInHoles): whose hole, which copy of it, and how many parts are in it so far. */
+    host?: string;
+    copy?: number;
+    inside?: number;
+}
 export interface NestOptions {
     onBest?: (best: Best) => void;
     onProgress?: (progress: Progress) => void;

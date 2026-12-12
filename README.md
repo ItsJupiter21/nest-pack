@@ -3,7 +3,7 @@
 **Try it: https://itsjupiter21.github.io/nest-pack/**
 
 Packs flat parts onto sheets for CNC cutting, from the export of Onshape's **Nest** and **Sheet layout** features (format
-`nest-layout 3`, or `nest-layout 4` with no-go zones, documented in [`featurescript/README.md`](featurescript/README.md#format)). It runs in the browser, in web
+`nest-layout 3`, or `nest-layout 4` with no-go zones, documented in [`FORMAT.md`](FORMAT.md), which is enough to write another layout tool or feature). It runs in the browser, in web
 workers, and checks every layout before handing it back. Plain ES modules, no build step for hosts, no dependencies (the
 engine's WebAssembly is built in `engine-sparrow/` and committed, inlined, in `src/sparrow/`).
 
@@ -91,90 +91,25 @@ page always runs this version of nest-pack.
   `{ "settings": <the export's, as they were>, "placements": [{ "id", "copy", "sheet", "x", "y", "angle", "flip"?, "check" }] }`.
   The part's frame is mirrored (when `flip`), turned about its origin by `angle` degrees, then moved by (x, y).
 
-## API (`src/index.js`, types in `src/index.d.ts`)
+## API
+
+[`API.md`](API.md) says how to use nest-pack in your own tool: the functions, what stays the same between versions
+(`API_VERSION`), and what doesn't. In short:
 
 ```js
-import { parseExport, startNesting, checkLayout } from "nest-pack";
+import { parseExport, startNesting } from "nest-pack";
 
 const { data, error } = parseExport(exportText);
-const run = startNesting(data, { onBest: ({ layout, sheets }) => show(layout), quietMs: 60000 });
-// run.stop() whenever; run.done resolves with { layout, sheets, tooBig, tries, stopped, none }.
+const run = startNesting(data, { onBest: ({ layout, sheets }) => show(layout) });
+// run.stop() whenever; run.done gives the last best.
 ```
 
-- `startNesting(data, { onBest, onProgress, quietMs, seed, workers, createWorker, partsInHoles })`: the entry point for hosts.
-  Starts `workers` module workers in all (default: the cores but one, at least 2; `helpers` is the older way to say `workers − 1`), joined by
-  MessagePorts, so no worker starts another. It stops by itself after `quietMs` (default 60 s) without a better layout.
-  `createWorker: () => Worker` is for hosts whose bundler builds workers itself: give it a Worker of nest-pack's one
-  worker file, `nest-pack/worker`. Without it, nest-pack starts that file from next to `index.js`.
-  `partsInHoles: true` puts small parts in big parts' holes first (see Parts in holes above; default false). The page
-  ticks it by default.
-- `onFrame(frame)` (an option of `startNesting`): watch it work. One helper works out the watched pass while the others
-  pack as they would (never the first pass: it gives the first layout), so it costs little; with no helper, every pass
-  is watched, one at a time. `watching` (default true) says whether frames come from the start, and the run's
-  `watch(on)` turns them on and off from the next pass sent. It sends every step of one pass at a time, faster than
-  the eye (the page plays them back at its own pace):
-  `{ pass, sheet, stage, part, layout }`. `stage` is
-  `place` (copies put where they fit), `push` (a copy pushed in while sparrow's separator moves the others aside),
-  `gave up` (the push failed: that copy waits for a later sheet) or `press` (the last sheet pressed towards x = 0);
-  `part` is the id being pushed in. With parts in holes, the fill comes first, watched when watching is on from the start:
-  stage `fill` (`part` went in a hole) or `full` (no room left for it), with
-  `host`, `copy` and `inside` (how many are in it so far), the layout being that host copy on the first sheet with what
-  is in its holes. Parts overlap in a frame while they are moved apart, so frames are for showing
-  only: they are not checked, and never a layout for Onshape. The page's "Watch it work" uses it. Only the sparrow
-  engine sends frames: where WebAssembly can't run, `canWatch()` is false and `onFrame` is left out (it packs as
-  without it, on every worker). `canWatch()` tries on the page that calls it, so a page with a Content-Security-Policy
-  needs `'wasm-unsafe-eval'` in its `script-src` (this page has it); the workers have their own policy.
-- `pack(data, { onBest, onProgress, quietMs, maxTries, shouldStop, nfp, levels, tolerance })`: the same without workers
-  (Node, tests). `levels` replaces `LEVELS`; `tolerance` packs at that one level only.
-- `earlierSheets` (default `EARLIER_SHEETS`, 0.1): how much the earlier sheets' widths count against the last sheet's in the
-  score; 1 is SVGnest's score. The earlier sheets are used whole, so the offcut that counts is the strip on the last one.
-- `seed` (number or text): the search's random numbers come from it, so the same seed and parts give the same layouts
-  at the same try counts, on any machine and helper count. Default: the parts and settings, so the same export always
-  runs the same way; pass another seed for a different run. The page uses the pasted text as it is, so a space
-  added anywhere gives another run. Only where it stops depends on time (`quietMs`, Stop).
-- `checkLayout(data, layout, minGap?)` → `{ problems, placed, missing }`; `svg(data, placed, sheets)` draws it;
-  `lastSheetUse(data, placed)` → `{ sheet, covered, used, free }`: on the last sheet, the share of the area inside the
-  margins the parts' outlines cover, the share of its width they reach to, and the mm left at its right.
+For work on nest-pack itself:
 
-### Stable API (`API_VERSION` 1)
-
-So that a host (the 4481 page, FRCDesignApp, an extension) never has to change when the packing inside changes, nest-pack
-keeps these the same within an `API_VERSION`:
-
-- **The format** in and out: `nest-layout 3`, `nest-layout 4` (no-go zones, a limit on the sheets) and the layout above.
-- **`startNesting`**: its options, the `onBest` fields `layout`, `sheets`, `tries`, `tooBig`, the `onProgress` fields
-  `tries`, `rejected`, and what `done` and `stop()` give. Every layout it hands over has passed `checkLayout`. That
-  check runs outside the packing engine (`src/run.js`), so no engine can skip it.
-- **One worker file**, `nest-pack/worker`. How many workers do what is nest-pack's business, and the file holds the
-  whole engine, so a host bundles it once. An engine never needs other files (WASM would be inlined).
-- `parseExport`, `checkLayout`, `lastSheetUse`, `svg`, `MAX_LAYOUT_TEXT`, `FORMAT`, `FORMAT_ZONES`, and the types `ExportData`,
-  `Layout`, `Placement`, `PlacedPart`, `Point`, `Best`, `Progress`, `NestResult`, `NestOptions`.
-- **Seeds:** the same seed, data and nest-pack version give the same run. A new engine may run other tries for
-  the same seed.
-
-What belongs to today's engine (sparrow's, with SVGnest's as the fallback, `src/engine.js`) and may change with it:
-`pack` and its options (`maxTries`, `nfp`, `levels`, `tolerance`, `earlierSheets`), `LEVELS`, `QUIET`,
-`EARLIER_SHEETS`, extra `onBest` fields such as `tolerance` and `engine` ("sparrow" when sparrow gave the layout), and
-the geometry helpers below. A new engine replaces `src/engine.js`, keeps the shape it
-describes (`pack` plus `tasks` for the helpers), and needs no change in any host.
-
-**Hosts that share the page** (inside Onshape, next to a 3D view): pass a `workers` below the core count, for example
-half the cores. The default leaves one core free, which suits the nest-pack page, where nesting is the only job.
-
-For other tools that only need the geometry:
-
-- `splineAt(spline, u)` → `{ x, y }`: an exported B-spline (rational or not) at u from 0 to 1.
-- `loopPolygon(loop, { tol, keepArcs, hole })` → `[{ x, y, b }]`: one exported loop (flat triples) as a polygon that
-  holds the part, at most `tol` mm outside it (default 0.001). `keepArcs` keeps arcs as bulges `b`; `hole` says which way
-  round it should run. Throws an Error naming what is wrong.
-- `partLoops(part, "coarse" | "dense" | tolerance)` → `{ outline, holes }`, both of the above for a whole part (cached);
-  `sampleLoops(part, count)` points along the true curves; `place(loop, angle, x, y, flip, w)`, `mirrorLoop`, `area`,
-  `box`, `gap`, `gapEveryPiece` (the same answer, slowly, for tests).
-
-Bundling: Vite picks up the worker from the literal `new Worker(new URL("./worker.js", import.meta.url), { type: "module" })`
-in `index.js`; a page without a bundler can load `src/index.js` as it is. Other bundlers (esbuild, a browser extension):
-build `nest-pack/worker` as an entry of its own and pass `createWorker: () => new Worker(<its URL>, { type: "module" })`
-(or a classic worker, if the bundle is an IIFE).
+- Every layout is checked outside the packing engine (`src/run.js`), so no engine can skip it.
+- A new engine replaces `src/engine.js`, keeps the shape it describes (`pack` plus `tasks` for the helpers), has no files of its own
+  (WebAssembly is inlined), and needs no change in any host. A new engine may run other tries for the same seed.
+- The workers are joined by MessagePorts, so no worker starts another.
 
 ## Tests
 
@@ -186,7 +121,8 @@ build `nest-pack/worker` as an entry of its own and pass `createWorker: () => ne
   and the engine's tasks go through the host's runner.
 - `npm run test:browser` (`node test/browser-run.js`, then with `factory`: the host's `createWorker` and `workers`): runs
   `startNesting` in headless Chromium (`chromium-browser`),
-  with real module workers, and checks the layout it gives.
+  with real module workers, and checks the layout it gives. `test/api-doc-page.js` does the same with the page in `API.md`.
+- `api-doc.test.js` and `format-doc.test.js` run the code and examples in `API.md` and `FORMAT.md`, and want every export in `API.md`.
 - `python3 test/site_test.py chromium` (or `firefox`; needs the `websockets` package): the website in a real browser,
   served from this repo: the messages, a pack of Sean's plates that passes the check, Stop, and a `#nest=` Link.
   `--url https://itsjupiter21.github.io/nest-pack/` tries the live page instead.

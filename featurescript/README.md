@@ -83,97 +83,31 @@ Each box holds up to 100,000 characters (six side plates take about 4,000). An a
 
 ### Format
 
-Millimetres. **y points up** (SVG points down: flip it). Sheets and copies count from 0. Nest exports what is there
-and changes nothing: no padding, no growing, no curve turned into points. Flattening and keeping the distance are the
-layout tool's job.
+[`FORMAT.md`](../FORMAT.md) says all of it: the export, the layout, how a part is placed, and what it takes to write a layout
+tool or a feature. What follows is only how these features fill it in (`forTool` and `layout`, or Sheet layout's attribute
+and parameter). They write `nest-layout 3`; no-go zones and a sheet limit (`nest-layout 4`) have no setting here yet.
 
-Exported (`forTool`, or the Sheet layout attribute):
-
-    {"format":"nest-layout 3","units":"mm",
-     "settings":{"sheet":{"width":1000,"height":600,"margin":10},"distance":7,"grain":"width"},
-     "parts":[{"id":"Side plate","copies":2,"w":618.504,"h":300.888,"t":12,"up":"any",
-               "check":"618504,300888,10638546",
-               "outline":[0,0,0, 594.216,0,0.767327, 606.36,45.321,0, ...],
-               "holes":[[140.2,141.788,-1, 76.2,141.788,-1], ...],
-               "angles":[0,180]}]}
-
-- `settings`: as set in the dialog. `distance` is the smallest gap between parts. Parts keep `margin` from the sheet's
-  edges. `grain` is the way the sheet's grain runs.
-- `format`: `nest-layout 4` is `nest-layout 3` plus two settings, both optional; nest-pack reads both, and an export
-  that uses neither stays `nest-layout 3` (the features here write only that).
-  - `settings.keepOut`: no-go zones, such as an area already used, a clamp, or everything outside a sheet that isn't a
-    rectangle: `[{"sheet":0,"outline":[0,0,0, 400,0,0, 400,600,0, 0,600,0],"holes":[...]}]`. Outlines and holes are written
-    as a part's, in sheet coordinates (from the sheet's corner, not its margin), and may reach past the sheet. `sheet` counts
-    from 0, and is one sheet or a list (`"sheet":[1,2,3]`); without it the zone is on every sheet. Zones may overlap. Parts
-    keep `distance` from a zone (not `margin`: make the zone bigger for more). A zone's hole is free. For example, on
-    1000 × 600 mm sheets:
-    - a clamp in the corner of every sheet: `"keepOut":[{"outline":[0,0,0, 80,0,0, 80,50,0, 0,50,0]}]`
-    - the first sheet already used up to 600 mm, the others full:
-      `"keepOut":[{"sheet":0,"outline":[0,0,0, 600,0,0, 600,600,0, 0,600,0]}]`. Sheets are filled in order, so partly used
-      ones go first.
-    - a sheet of another shape: a zone past all its edges, with the shape as its hole (`site/demo-texas.json`).
-
-    All sheets are one size: for a smaller piece, what it lacks is a zone.
-  - `settings.maxSheets`: how many sheets there are. What they can't take is left out of the layout.
-
-  The layout that comes back has the settings without `keepOut`.
-- `outline`: the part seen from above, lying flat with its box's low corner at (0, 0), counterclockwise. Sheet layout
-  exports each part turned as it lies in its Part Studio (along its grain when it keeps one): the layout tool turns the
-  parts itself. (Nest's own packer packs boxes, so it turns each part to its box of least area first; for outlines that
-  can turn a plate so it only fits the sheet on the slant.) It is a flat
-  list of x, y, edge triples. Each triple starts a piece that runs to the next triple's point (the last one back to the
-  first; a loop of one triple runs back to its own point). `edge` is one of:
-  - `0`: a straight piece.
-  - A number: an arc, as in DXF: bulge = tan(sweep / 4), positive turning counterclockwise. 1 is a half circle; a
-    full circle is two half circles.
-  - An object: an exact B-spline, `{"degree":3,"knots":[0,0,0,0,0.4,1,1,1,1],"points":[x,y, x,y, ...]}`, plus
-    `"weights"` when rational (ellipses come out as rational splines) and `"periodic":true` for a periodic one. As in
-    Onshape, there are `degree + 1 + points` knots, and the curve is u from 0 to 1 (knots number `degree` to
-    `knots - 1 - degree`). Clamped (not periodic): knots start and end with `degree + 1` equal knots, and the first and
-    last control points are the piece's ends. Periodic: `degree` helper knots on each side lie outside 0 to 1, and the
-    last `degree` control points repeat the first (to be confirmed in Onshape); evaluate it with plain de Boor over
-    0 to 1.
-  - A loop of one triple is a closed spline (one edge that ends where it starts), periodic or clamped. Full circles
-    are always two half circles.
-
+- `outline`: Sheet layout and Nest's External tab export each part turned as it lies in its Part Studio (along its grain when
+  it keeps one): the layout tool turns the parts itself. (Nest's own packer packs boxes, so it turns each part to its box of
+  least area first; for outlines that can turn a plate so it only fits the sheet on the slant.)
   The outline comes from the faces lying flat at the bottom and the top: the larger of the two, when it holds the
   other. Otherwise (or for a part without flat faces) it is the part's rectangle. A hole near a curved side counts as
   inside it: the side's arcs are followed to within 5 µm for that test (before 2026-12-10 such a part went out as its
   rectangle). A part whose side sticks out between the bottom and the top (rounded across the thickness, a lip) goes out
   as Sheet layout's cut of a copy at half its thickness (holes that go through kept), or as its rectangle when that cut
   doesn't reach every side either (Nest External's Export, in editing logic, can't cut: the rectangle).
-  A hole with no match on the other side (a stepped top, a hole coming out where the part is thinner) still goes out when
-  nothing of the part lies straight above it.
-- `holes`: the same, clockwise: every hole through the part, whatever its size; never pockets. Where the hole is
-  narrower at one side (a counterbore), the narrower outline.
-- `t`: thickness. `up`: `"any"` when the part is the same either side up (only faces lying flat at its bottom or top
-  or standing upright, and no picked top face), so the layout may turn it over. `"fixed"` when it has a top side
-  (pockets, chamfers, a picked top face).
-- `angles`: only for a part that keeps its grain: the angles it may lie at. Without it, any angle.
-- `check`: what the part was when exported, as whole numbers: its box (micrometres), its footprint (hundredths of mm²),
+- `holes`: where a hole is narrower at one side (a counterbore), the narrower outline. A hole with no match on the other side
+  (a stepped top, a hole coming out where the part is thinner) still goes out when nothing of the part lies straight above it.
+- Splines go out as Onshape has them, their own stretch of knots made 0 to 1. Periodic ones are to be confirmed in Onshape.
+- `up`: `"any"` when only faces lying flat at the part's bottom or top, or standing upright, bound it, and no top face is picked.
+- `angles`: `[0,180]` or `[90,270]`, for a part that keeps its grain.
+- `check`: whole numbers: its box (micrometres), its footprint (hundredths of mm²),
   then the footprint's edges: how many, how long (micrometres), how far their middle sits from the box's middle along x
   and y (micrometres, either way), and how they spread about it (thousandths of mm³: xx, yy, xy). Moving a hole changes
-  the last ones where the area stays. A layout tool echoes it back without reading it, so a part changed since can be
-  told apart. Older exports have the first three only; they are still read.
-- For SVG (y down): a piece from p to q with bulge b is `A r r 0 large sweep q` with r = |pq| / (2 sin(2 atan|b|)),
-  large = 1 when |b| > 1 and sweep = 1 when b < 0. (Flipping y keeps the picture, so b > 0 still turns
-  counterclockwise on screen, and SVG's sweep 1 is clockwise on screen.)
-
-Layout (`layout`), either this or just the list:
-
-    {"settings":{"sheet":{"width":1000,"height":600,"margin":10},"distance":7},
-     "placements":[{"id":"Side plate","copy":0,"sheet":0,"x":10,"y":10,"angle":0,"check":"618504,300888,10638546"},
-                   {"id":"Side plate","copy":1,"sheet":0,"x":628.5,"y":590,"angle":180,"flip":true}]}
-
-Each part's outline is first mirrored if `flip` is true: x becomes w - x, the part turned over about its own y axis
-(only for `"up":"any"`). It is then turned counterclockwise by `angle` degrees about (0, 0), and moved by (`x`, `y`) from
-the sheet's lower left corner (the sheet's own corner, not the margin's). `copy` may be left out: copies are then
-taken in turn. `sheet` defaults to 0, `angle` to 0. Parts left out of the layout are parked.
-
-- `settings` (optional): the settings the layout was made for. When they differ from the dialog's, Nest fails and
-  Sheet layout warns.
-- `check` (optional for Nest, needed for Sheet layout): the part's `check` from the export. A placement whose check
-  differs is not used: the part is parked with a warning.
+  the last ones where the area stays. Older exports have the first three only; they are still read.
+- Reading a layout: when its `settings` differ from the dialog's, Nest fails and Sheet layout warns. `check` is optional for
+  Nest (it compares the parts with its last Export) and needed for Sheet layout, where a placement whose check differs is not
+  used: the part is parked with a warning. Parts left out of the layout are parked.
 
 Samples: `doc/external-sample-export.json` (Jupiter's side plate, a plate with a hole and a pocket, a disc; 1000 x 600
 sheet, distance 10), `doc/external-sample-layout.json` (Nest's own layout of them, as a layout tool would send it) and

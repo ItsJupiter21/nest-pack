@@ -1,0 +1,50 @@
+// API.md is what other tools go by: everything nest-pack exports is in it and in the types, and its Node example runs.
+// (The page in its quick start runs in the browser: node test/api-doc-page.js.)
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import * as nestPack from "../src/index.js";
+import { exportOf, lPart, rationalDisc } from "./helpers.js";
+
+const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+const doc = read("API.md"), types = read("src/index.d.ts");
+
+test("API.md and the types have every export, and no others", () => {
+  for (const name of Object.keys(nestPack)) {
+    assert.match(doc, new RegExp(`\`${name}\\b`), `API.md: ${name}`);
+    assert.match(types, new RegExp(`export (const|function) ${name}\\b`), `index.d.ts: ${name}`);
+  }
+  for (const [, name] of types.matchAll(/export (?:const|function) (\w+)/g)) assert.ok(name in nestPack, name);
+});
+
+test("API.md: the values it names", () => {
+  assert.match(doc, new RegExp(`now \\*\\*${nestPack.API_VERSION}\\*\\*`));
+  const lines = doc.split("\n");
+  for (const [name, value] of [["`quietMs`", nestPack.QUIET], ["`MAX_LAYOUT_TEXT`", nestPack.MAX_LAYOUT_TEXT], ["`MAX_COPIES`", nestPack.MAX_COPIES],
+    ["`COARSE`", nestPack.COARSE], ["`DENSE`", nestPack.DENSE], ["`earlierSheets`", nestPack.EARLIER_SHEETS]]) {
+    assert.ok(lines.some((l) => l.includes(name) && l.includes(String(value))), `${name} ${value}`);
+  }
+  // every option startNesting takes, and every stage the engine sends
+  const options = /startNesting\(data, \{([^}]*)\}/.exec(read("src/index.js"))[1].split(",").map((o) => o.trim().split(" ")[0]);
+  for (const o of options) { assert.match(doc, new RegExp(`\`${o}\\b`), o); assert.match(types, new RegExp(`\\b${o}\\?:`), o); }
+});
+
+test("API.md: links lead somewhere", () => {
+  const slug = (h) => h.toLowerCase().replace(/[`]/g, "").replace(/[^\w\- ]/g, "").trim().replace(/ /g, "-");
+  const anchors = (text) => new Set([...text.matchAll(/^#+ (.*)$/gm)].map((m) => slug(m[1])));
+  for (const file of ["API.md", "FORMAT.md"]) {
+    for (const [, to, anchor] of read(file).matchAll(/\]\((?!http)([^)#]*)(?:#([^)]*))?\)/g)) {
+      if (to.endsWith("/")) continue;
+      const target = read(to || file);
+      if (anchor) assert.ok(anchors(target).has(anchor), `${file}: ${to}#${anchor}`);
+    }
+  }
+});
+
+test("API.md: the example without workers", async () => {
+  const code = /```js\n(import[\s\S]*?)```/.exec(doc)[1].replace('"nest-pack"', JSON.stringify(new URL("../src/index.js", import.meta.url).href));
+  const { nest } = await import(`data:text/javascript,${encodeURIComponent(code)}`);
+  const layout = await nest(JSON.stringify(exportOf([lPart(), rationalDisc()])), 1);
+  assert.ok(layout.placements.length > 0);
+  await assert.rejects(nest("{}"), Error);
+});

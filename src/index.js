@@ -1,12 +1,12 @@
 // nest-pack: packs the parts of Onshape's Sheet layout export (format "nest-layout 3") onto sheets, in web workers,
-// and checks layouts before they go back. See README.md.
+// and checks layouts before they go back. How to use it: API.md.
 
 export { FORMAT, FORMAT_ZONES, MAX_COPIES, COARSE, DENSE, parseExport, partLoops, sampleLoops, mirrorLoop, loopPolygon, splineAt, allowedAngles, angleAllowed } from "./format.js";
 export { checkLayout, lastSheetUse, place, gap, gapEveryPiece, area, box, MAX_LAYOUT_TEXT } from "./check.js";
 export { pack, QUIET, LEVELS, EARLIER_SHEETS } from "./packer.js";
 export { svg } from "./draw.js";
 
-/** The host API's version: what README.md "Stable API" promises. Bumped only when that changes. */
+/** The host API's version: what API.md promises. Bumped only when that changes. */
 export const API_VERSION = 1;
 
 /**
@@ -24,7 +24,7 @@ export function canWatch() {
 /**
  * Packs a parsed export in web workers. Options:
  *   onBest({ layout, sheets, tries, tooBig }) for every better layout (each has passed checkLayout);
- *   onProgress({ tries, rejected }); quietMs: stop after this long without a better layout; seed: see README;
+ *   onProgress({ tries, rejected }); quietMs: stop after this long without a better layout; seed: see API.md;
  *   onFrame({ pass, sheet, stage, part, layout }): watch it work: every step of one pass at a time, faster than the
  *     eye (play them back), parts overlapping while they are moved apart (not checked: never for Onshape). One helper
  *     works out the watched pass while the others pack as they would, so it costs little (with no helper, every pass
