@@ -10,14 +10,14 @@ const toC = (pts) => pts.map((p) => ({ X: Math.round(p.x * S), Y: Math.round(p.y
 const rect = (x0, y0, x1, y1) => toC([{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]);
 const NON_ZERO = PolyFillType.pftNonZero;
 
-/** The zones on a sheet (0-based): those without a sheet are on every one. */
+/** The zones on a sheet (0-based): a zone names one sheet or a list of them; those that name none are on every one. */
 export function zonesOn(data, sheet) {
-  return (data.settings.keepOut || []).filter((z) => z.sheet === undefined || z.sheet === sheet);
+  return (data.settings.keepOut || []).filter((z) => z.sheet === undefined || [z.sheet].flat().includes(sheet));
 }
 
 /** Every sheet from here on has the same zones (the ones on every sheet). */
 export function sameFrom(data) {
-  return Math.max(0, ...(data.settings.keepOut || []).map((z) => (z.sheet === undefined ? 0 : z.sheet + 1)));
+  return Math.max(0, ...(data.settings.keepOut || []).flatMap((z) => (z.sheet === undefined ? [] : [z.sheet].flat().map((s) => s + 1))));
 }
 
 function clip(type, subject, clips) {

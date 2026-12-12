@@ -354,7 +354,8 @@ function zoneProblem(d) {
   for (const [i, z] of keepOut.entries()) {
     const name = `No-go zone ${i + 1}`;
     if (!z || typeof z !== "object") return `${name} is not right.`;
-    if (z.sheet !== undefined && !(Number.isInteger(z.sheet) && z.sheet >= 0 && z.sheet < MAX_COPIES)) return `${name}: the sheet is not right.`;
+    const sheets = z.sheet === undefined ? [0] : [z.sheet].flat();
+    if (!sheets.length || !sheets.every((s) => Number.isInteger(s) && s >= 0 && s < MAX_COPIES)) return `${name}: the sheet is not right.`;
     if (z.holes !== undefined && !Array.isArray(z.holes)) return `${name}: the holes are not a list.`;
     try {
       partPieces(z);

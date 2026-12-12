@@ -104,7 +104,16 @@ Exported (`forTool`, or the Sheet layout attribute):
   - `settings.keepOut`: no-go zones, such as an area already used, a clamp, or everything outside a sheet that isn't a
     rectangle: `[{"sheet":0,"outline":[0,0,0, 400,0,0, 400,600,0, 0,600,0],"holes":[...]}]`. Outlines and holes are written
     as a part's, in sheet coordinates (from the sheet's corner, not its margin), and may reach past the sheet. `sheet` counts
-    from 0; without it the zone is on every sheet. Parts keep `distance` from a zone. A zone's hole is free.
+    from 0, and is one sheet or a list (`"sheet":[1,2,3]`); without it the zone is on every sheet. Zones may overlap. Parts
+    keep `distance` from a zone (not `margin`: make the zone bigger for more). A zone's hole is free. For example, on
+    1000 × 600 mm sheets:
+    - a clamp in the corner of every sheet: `"keepOut":[{"outline":[0,0,0, 80,0,0, 80,50,0, 0,50,0]}]`
+    - the first sheet already used up to 600 mm, the others full:
+      `"keepOut":[{"sheet":0,"outline":[0,0,0, 600,0,0, 600,600,0, 0,600,0]}]`. Sheets are filled in order, so partly used
+      ones go first.
+    - a sheet of another shape: a zone past all its edges, with the shape as its hole (`site/demo-texas.json`).
+
+    All sheets are one size: for a smaller piece, what it lacks is a zone.
   - `settings.maxSheets`: how many sheets there are. What they can't take is left out of the layout.
 
   The layout that comes back has the settings without `keepOut`.

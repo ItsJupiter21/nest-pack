@@ -7,8 +7,8 @@ export type Loop = (number | Spline)[];
 export interface Sheet { width: number; height: number; margin: number }
 export interface Settings { sheet: Sheet; distance: number; grain?: string; keepOut?: Zone[]; maxSheets?: number; [key: string]: unknown }
 /** "nest-layout 4": a no-go zone, in sheet coordinates (no part in it, or closer than the distance; its holes are free).
- * sheet: from 0, left out: every sheet. */
-export interface Zone { sheet?: number; outline: Loop; holes?: Loop[] }
+ * sheet: one or a list, from 0; left out: every sheet. */
+export interface Zone { sheet?: number | number[]; outline: Loop; holes?: Loop[] }
 export interface Part {
     id: string;
     copies: number;

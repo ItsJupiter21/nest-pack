@@ -118,6 +118,18 @@ test("no room on any sheet: says so, and ends", async () => {
   assert.equal(none, true);
 });
 
+test("a zone on a list of sheets", async () => {
+  const data = read(job([box(150, 250, { copies: 5 })], { keepOut: [{ sheet: [0, 2], outline: rect(0, 0, 200, 300) }] }));
+  assert.deepEqual([0, 1, 2, 3].map((s) => zoneArea(data, s) > 0), [true, false, true, false]);
+  assert.match(checkLayout(data, [at(20, 20, { sheet: 2 })]).problems[0], /overlaps no-go zone 1/);
+  assert.deepEqual(checkLayout(data, [at(20, 20, { sheet: 1 })]).problems, []);
+  const { best, check } = await pack(data);
+  assert.deepEqual(check.missing, []);
+  const on = [0, 0, 0, 0]; for (const p of best.layout.placements) on[p.sheet]++;
+  assert.deepEqual(on, [1, 2, 1, 1]);
+  for (const sheet of [[], [0, -1], ["1"], [[1]]]) assert.match(errorOf(job([box(50, 50)], { keepOut: [{ sheet, outline: rect(0, 0, 9, 9) }] })), /zone 1: the sheet/);
+});
+
 test("a limit on the sheets: as many as go in, the rest left out, not called too big", async () => {
   const data = read(job([box(100, 100, { copies: 30 })], { maxSheets: 2 }));
   const { best, check, tooBig } = await pack(data);
