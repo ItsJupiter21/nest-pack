@@ -7,7 +7,7 @@ Packs flat parts onto sheets for CNC cutting, from the export of Onshape's **Nes
 workers, and checks every layout before handing it back. Plain ES modules, no build step for hosts, no dependencies (the
 engine's WebAssembly is built in `engine-sparrow/` and committed, inlined, in `src/sparrow/`).
 
-Used by FRCDesignApp (a vendored copy) and meant for the 4481 CAM tools page as well.
+To use it in your own tool: [`API.md`](API.md).
 
 The packer is **sparrow** (Jeroen Gardeyn, MIT) on **jagua-rs** (Jeroen Gardeyn, MPL-2.0), run as WebAssembly; see
 "The sparrow engine" below and `THIRD-PARTY.md`. Where WebAssembly can't run (a content security policy without
@@ -127,5 +127,5 @@ For work on nest-pack itself:
   served from this repo: the messages, a pack of Sean's plates that passes the check, Stop, and a `#nest=` Link.
   `--url https://itsjupiter21.github.io/nest-pack/` tries the live page instead.
 
-The fixtures `sample-*.json` are the 4481 page's "nest-layout 2" samples (read as v3 by `test/helpers.js`);
+The fixtures `sample-*.json` are old "nest-layout 2" samples (read as v3 by `test/helpers.js`);
 `external-sample-teardrop-*.json` come from `featurescript/doc/`.
