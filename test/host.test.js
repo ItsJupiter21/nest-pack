@@ -1,6 +1,7 @@
 // The worker shell: whatever the engine gives, only layouts that pass the check reach the host.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { startNesting } from "../src/index.js";
 import { runMain } from "../src/run.js";
 import * as engine from "../src/engine.js";
 import { exportOf, lPart, parsed } from "./helpers.js";
@@ -35,4 +36,25 @@ test("the engine's tasks run through the host's runner", async () => {
   await runMain({ engine, data, quietMs: 0, seed: 1, run, post: (m) => posted.push(m) });
   assert.ok(asked > 0, "tasks went through run()");
   assert.ok(posted.some((m) => m.type === "best"));
+});
+
+test("workers in all: the cores but one by default, at least 2; as many as asked for", () => {
+  const count = (cores, options) => {
+    const real = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    Object.defineProperty(globalThis, "navigator", { value: { hardwareConcurrency: cores }, configurable: true });
+    let made = 0;
+    const createWorker = () => { made++; return { postMessage() {}, terminate() {} }; };
+    try {
+      startNesting({ parts: [] }, { createWorker, ...options }).stop();
+    } finally {
+      if (real) Object.defineProperty(globalThis, "navigator", real); else delete globalThis.navigator;
+    }
+    return made;
+  };
+  assert.equal(count(32), 31);
+  assert.equal(count(4), 3);
+  assert.equal(count(2), 2);
+  assert.equal(count(1), 2);
+  assert.equal(count(32, { workers: 6 }), 6);
+  assert.equal(count(32, { helpers: 3 }), 4);
 });

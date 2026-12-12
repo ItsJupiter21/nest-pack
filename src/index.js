@@ -30,7 +30,7 @@ export function canWatch() {
  *     works out the watched pass while the others pack as they would, so it costs little (with no helper, every pass
  *     is watched, one at a time). Left out where canWatch() is false (then it packs as without it);
  *   watching: whether frames come from the start (default true when onFrame is given); watch(on) changes it;
- *   workers: how many workers in all (default: the cores; hosts that share the page should use fewer), helpers: the
+ *   workers: how many workers in all (default: the cores but one, left for everything else, and at least 2; hosts that share the page should use fewer), helpers: the
  *     older way to say it (workers - 1);
  *   partsInHoles: put small parts in big parts' holes before packing (sparrow engine; SVGnest's packer ignores it):
  *     the holes are filled first and a part with parts in its holes is packed as one. Default false.
@@ -42,7 +42,7 @@ export function canWatch() {
 export function startNesting(data, { onBest, onProgress, onFrame, watching = true, quietMs, seed, workers, helpers, createWorker, partsInHoles } = {}) {
   const cores = (typeof navigator !== "undefined" && navigator.hardwareConcurrency) || 4;
   if (onFrame && !canWatch()) onFrame = undefined;
-  const total = workers ?? (helpers !== undefined ? helpers + 1 : Math.max(2, cores));
+  const total = workers ?? (helpers !== undefined ? helpers + 1 : Math.max(2, cores - 1));
   const count = Math.max(0, Math.floor(total) - 1);
   const make = createWorker || (() => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }));
   const main = make();

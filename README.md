@@ -102,7 +102,7 @@ const run = startNesting(data, { onBest: ({ layout, sheets }) => show(layout), q
 ```
 
 - `startNesting(data, { onBest, onProgress, quietMs, seed, workers, createWorker, partsInHoles })`: the entry point for hosts.
-  Starts `workers` module workers in all (default: the cores; `helpers` is the older way to say `workers − 1`), joined by
+  Starts `workers` module workers in all (default: the cores but one, at least 2; `helpers` is the older way to say `workers − 1`), joined by
   MessagePorts, so no worker starts another. It stops by itself after `quietMs` (default 60 s) without a better layout.
   `createWorker: () => Worker` is for hosts whose bundler builds workers itself: give it a Worker of nest-pack's one
   worker file, `nest-pack/worker`. Without it, nest-pack starts that file from next to `index.js`.
@@ -159,7 +159,7 @@ the geometry helpers below. A new engine replaces `src/engine.js`, keeps the sha
 describes (`pack` plus `tasks` for the helpers), and needs no change in any host.
 
 **Hosts that share the page** (inside Onshape, next to a 3D view): pass a `workers` below the core count, for example
-half the cores. The default uses every core, which suits the nest-pack page, where nesting is the only job.
+half the cores. The default leaves one core free, which suits the nest-pack page, where nesting is the only job.
 
 For other tools that only need the geometry:
 
