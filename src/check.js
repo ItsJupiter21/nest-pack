@@ -7,6 +7,7 @@
 
 import { angleAllowed, mirrorLoop, partLoops } from "./format.js";
 import { zoneArea, zonesOn } from "./zones.js";
+import { ClipperLib } from "./vendor/clipper.js";
 
 const TOL = 1e-6;
 const TAU = 2 * Math.PI;
@@ -245,6 +246,32 @@ export function gap(A, B, limit = Infinity) {
   return best;
 }
 
+/** mm: parts that may touch (a distance of 0) count as overlapping from twice this deep: splines are measured on polygons
+ * up to DENSE outside them, on both sides. */
+const TOUCH = 0.0015;
+
+/**
+ * Do two placed parts ({outline, holes}) overlap, rather than only touch? gap() is 0 for both, so with a distance of 0
+ * this tells them apart: where they share ground, less TOUCH all round, something has to be left.
+ */
+export function overlaps(A, B) {
+  const S = 100000, { ClipType, PolyType, PolyFillType, JoinType, EndType } = ClipperLib;
+  // (arcs as chords at most 0.0005 mm off them)
+  const path = (loop) => pieces(loop).flatMap((piece) => {
+    const n = piece.c ? Math.max(2, Math.ceil(Math.abs(piece.sweep) / (2 * Math.acos(Math.max(0, 1 - 0.0005 / piece.r))))) : 1;
+    return Array.from({ length: n }, (_, k) => (k ? at(piece, piece.a0 + (piece.sweep * k) / n) : piece.p));
+  }).map((p) => ({ X: Math.round(p.x * S), Y: Math.round(p.y * S) }));
+  const c = new ClipperLib.Clipper(), shared = new ClipperLib.Paths(), left = new ClipperLib.Paths();
+  c.AddPaths([A.outline, ...A.holes].map(path), PolyType.ptSubject, true);
+  c.AddPaths([B.outline, ...B.holes].map(path), PolyType.ptClip, true);
+  c.Execute(ClipType.ctIntersection, shared, PolyFillType.pftNonZero, PolyFillType.pftNonZero);
+  if (!shared.length) return false;
+  const o = new ClipperLib.ClipperOffset(2, 0.25 * S);
+  o.AddPaths(shared, JoinType.jtMiter, EndType.etClosedPolygon);
+  o.Execute(left, -TOUCH * S);
+  return left.length > 0;
+}
+
 /** The area of a loop, arcs included (positive when counterclockwise). */
 export function area(loop) {
   let a = 0;
@@ -294,7 +321,7 @@ export function lastSheetUse(data, placed) {
 /**
  * Checks a layout ({ settings?, placements } or a list of placements) against a parsed export, as Sheet layout reads
  * it. Gives the problems (empty: good), the placed parts (for drawing) and the parts left out. Gaps must be at least
- * `minGap`, by default the export's distance.
+ * `minGap`, by default the export's distance; at 0, parts may touch but not overlap.
  */
 export function checkLayout(data, layout, minGap) {
   const problems = [];
@@ -346,6 +373,8 @@ export function checkLayout(data, layout, minGap) {
     placed.push(item);
   }
   const d = minGap === undefined ? data.settings.distance : minGap;
+  // closer than they may be: by the gap between them, or at a distance of 0 (where touching is fine) by overlapping
+  const tooClose = (A, B, g) => (d > TOL ? g < d - TOL : g === 0 && overlaps(A, B));
   const zones = new Map((data.settings.keepOut || []).map((z) => {
     const { outline, holes } = partLoops(z, "dense");
     return [z, { outline, holes }];
@@ -353,7 +382,7 @@ export function checkLayout(data, layout, minGap) {
   for (const item of placed) {
     for (const z of zonesOn(data, item.sheet)) {
       const g = gap(item, zones.get(z), d + 1);
-      if (g >= d - TOL && g > 0) continue;
+      if (!tooClose(item, zones.get(z), g)) continue;
       const name = `no-go zone ${data.settings.keepOut.indexOf(z) + 1}`;
       problems.push(g === 0 ? `"${item.id}" copy ${item.copy} overlaps ${name}.`
         : `"${item.id}" copy ${item.copy} is ${g.toFixed(3)} mm from ${name}, closer than ${d} mm.`);
@@ -367,7 +396,7 @@ export function checkLayout(data, layout, minGap) {
       if (A.sheet !== B.sheet) continue;
       if (A.box.x0 > B.box.x1 + d || B.box.x0 > A.box.x1 + d || A.box.y0 > B.box.y1 + d || B.box.y0 > A.box.y1 + d) continue;
       const g = gap(A, B);
-      if (g < d - TOL) {
+      if (tooClose(A, B, g)) {
         problems.push(g === 0
           ? `"${A.id}" copy ${A.copy} overlaps "${B.id}" copy ${B.copy}.`
           : `"${A.id}" copy ${A.copy} is ${g.toFixed(3)} mm from "${B.id}" copy ${B.copy}, closer than ${d} mm.`);

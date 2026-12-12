@@ -2,8 +2,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { checkLayout, lastSheetUse, place, area, MAX_LAYOUT_TEXT } from "../src/check.js";
-import { partLoops } from "../src/format.js";
-import { exportOf, fixture, fromV2, lPart, parsed } from "./helpers.js";
+import { parseExport, partLoops } from "../src/format.js";
+import * as sparrow from "../src/sparrow.js";
+import { exportOf, fixture, fromV2, lPart, pacPart, parsed, rationalDisc } from "./helpers.js";
 
 const exported = parsed(fromV2(fixture("sample-export.json")));
 // Nest's sample layout was made from an older export (arcs as chords) and rounds to 0.001 mm: on the true arcs a side
@@ -82,4 +83,43 @@ test("last sheet use: the width the parts take on the last sheet, and the mm lef
   // the whole layout: three L outlines over sheet 0 inside its margins plus sheet 1 up to its rightmost part (x 500)
   assert.ok(Math.abs(use.efficiency - 3 * 2800 / (980 * 580 + 490 * 580)) < 1e-9, `${use.efficiency}`);
   assert.equal(lastSheetUse(d, []), null);
+});
+
+test("a distance of 0: touching passes, overlapping doesn't, however the parts meet", () => {
+  const rect = (x0, y0, x1, y1) => [x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y1, 0];
+  const part = (id, w, h, outline, more = {}) => ({ id, copies: 2, w, h, up: "any", check: id, outline, ...more });
+  const { data, error } = parseExport({ format: "nest-layout 4", units: "mm",
+    settings: { sheet: { width: 300, height: 300, margin: 0 }, distance: 0, keepOut: [{ outline: rect(200, 200, 300, 300) }] },
+    parts: [part("Box", 40, 40, rect(0, 0, 40, 40)), part("Disc", 40, 40, [40, 20, 1, 0, 20, 1]),
+      part("Ring", 100, 100, rect(0, 0, 100, 100), { holes: [[70, 50, -1, 30, 50, -1]] }), rationalDisc({ id: "Spline" })] });
+  assert.equal(error, undefined);
+  const at = (id, x, y, more) => ({ id, x, y, check: data.parts.find((p) => p.id === id).check, ...more });
+  const problems = (...list) => checkLayout(data, list).problems;
+  const fine = [
+    [at("Box", 0, 0), at("Box", 40, 0)], [at("Box", 0, 0), at("Box", 40, 40)], [at("Box", 0, 0), at("Box", 40, 13)],
+    [at("Box", 0, 0), at("Disc", 40, 0)], [at("Disc", 0, 0), at("Disc", 40, 0)], [at("Ring", 0, 0), at("Disc", 30, 30)],
+    [at("Box", 0, 0), at("Spline", 40, 0)], [at("Spline", 0, 0), at("Spline", 40, 0)], [at("Box", 0, 0), at("Box", 80, 0, { angle: 90 })],
+    [at("Box", 160, 200)], [at("Disc", 160, 230)], [at("Box", 0, 0), at("Box", 100, 100)],
+  ];
+  for (const list of fine) assert.deepEqual(problems(...list), [], JSON.stringify(list));
+  const bad = [
+    [at("Box", 0, 0), at("Box", 0, 0)], [at("Box", 0, 0), at("Box", 39.99, 0)], [at("Box", 0, 0), at("Box", 39.99, 39.99)],
+    [at("Box", 0, 0), at("Disc", 39.99, 0)], [at("Disc", 0, 0), at("Disc", 39.99, 0)], [at("Ring", 0, 0), at("Disc", 30.01, 30)],
+    [at("Ring", 0, 0), at("Disc", 5, 60, { flip: true })], [at("Spline", 0, 0), at("Spline", 39.99, 0)], [at("Box", 10, 10), at("Disc", 10, 10)],
+    [at("Box", 160.01, 200)], [at("Box", 230, 230)],
+  ];
+  for (const list of bad) assert.match(problems(...list)[0] || "", /overlaps/, JSON.stringify(list));
+  // asked for a gap of 0 on an export with a distance
+  const spaced = { ...data, settings: { ...data.settings, distance: 5 } };
+  assert.deepEqual(checkLayout(spaced, fine[0], 0).problems, []);
+  assert.equal(checkLayout(spaced, bad[1], 0).problems.length, 1);
+});
+
+test("packing at a distance of 0 passes the check", async () => {
+  const { data } = parseExport({ format: "nest-layout 3", units: "mm", settings: { sheet: { width: 300, height: 200, margin: 0 }, distance: 0 },
+    parts: [lPart({ copies: 8 }), rationalDisc({ copies: 6 }), pacPart({ copies: 4 })] });
+  const layouts = [];
+  const result = await sparrow.pack(data, { maxTries: 2, seed: 1, onBest: (b) => layouts.push(b.layout) });
+  assert.ok(result.best);
+  for (const l of layouts) assert.deepEqual(checkLayout(data, l).problems, []);
 });
