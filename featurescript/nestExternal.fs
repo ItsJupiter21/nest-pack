@@ -719,7 +719,8 @@ export function nestExport(context is Context, definition is map) returns map
     var parts = [];
     for (var item in nestItems(context, definition).items)
     {
-        const flat = nestFlat(context, item);
+        // As the part lies in its Part Studio (Sheet layout does the same): the layout tool turns it.
+        const flat = nestFlat(context, mergeMaps(item, { "asDrawn" : true }));
         if (flat.error == undefined)
             parts = append(parts, { "item" : item, "body" : evaluateQuery(context, item.part)[0], "flat" : flat, "lock" : nestLock(item, definition.grain) });
     }
@@ -728,7 +729,7 @@ export function nestExport(context is Context, definition is map) returns map
     var sizes = [];
     for (var i = 0; i < size(parts); i += 1)
         sizes = append(sizes, { "exportedId" : ids[i], "exportedPart" : parts[i].body, "exportedW" : parts[i].flat.w, "exportedH" : parts[i].flat.h,
-                    "exportedArea" : exported.areas[i] });
+                    "exportedArea" : exported.areas[i], "exportedAsDrawn" : true });
     return { "text" : exported.text, "sizes" : sizes };
 }
 
@@ -864,6 +865,11 @@ export function nestLayoutPlacements(context is Context, definition is map, layo
 export function nestReadLayout(context is Context, definition is map, parts is array) returns array
 {
     const layout = nestParseLayout(definition.layout);
+    // An export made before Nest sent parts as they lie turned each part to its box of least area: its layout was made for other frames, and a
+    // part turned half a turn keeps its size, so the size check below would not always catch it.
+    for (var e in definition.exported)
+        if (e.exportedAsDrawn != true)
+            throw regenError("Nest now exports parts as they lie in the Part Studio. Export and lay out again.", ["layout"]);
     // Which part each id stands for. Export stored the parts with their ids: Onshape does not let a
     // feature read part names while it rebuilds.
     var ids = makeArray(size(parts), undefined);

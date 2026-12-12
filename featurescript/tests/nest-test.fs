@@ -1077,6 +1077,26 @@ export function external()
         else
             check(result == "", "layout: grain allows a half turn");
     }
+
+    // Parts go out as they lie in their Part Studio, like Sheet layout's: a plate drawn tall goes out tall, not turned to
+    // its box of least area. A layout from an export made before that (no "as drawn" mark) must be made again.
+    {
+        const c = newContext();
+        const tall = prism(c, newId() + "tall", rect(100, 200), 12, [], identityTransform());
+        setProperty(c, { "entities" : tall, "propertyType" : PropertyType.NAME, "value" : "Tall" });
+        var h = exportOf(c, extBase([item(tall, 1)]));
+        const sent = parseJson(h.forTool).parts[0];
+        check(sent.w == 100 && sent.h == 200 && h.exported[0].exportedAsDrawn == true,
+            "export: a plate drawn tall goes out as it lies (" ~ sent.w ~ " x " ~ sent.h ~ ")");
+        h.layout = "[{\"id\" : \"Tall\", \"x\" : 300, \"y\" : 300}]";
+        check(runExternal(c, newId() + "h", h) == "", "layout: the as-drawn export is placed");
+        const bb = boxOf(c, placed(c)[0]);
+        check(abs((bb.maxCorner[0] - bb.minCorner[0]) / MM - 100) < 1e-6 && abs((bb.maxCorner[1] - bb.minCorner[1]) / MM - 200) < 1e-6,
+            "layout: placed as it lies, unturned");
+        h.exported[0].exportedAsDrawn = false;
+        check(match(runExternal(c, newId() + "o", h), "error: .*as they lie.*Export and lay out again.*").hasMatch,
+            "layout: a layout from an export made before parts went out as they lie is an error");
+    }
     return context;
 }
 

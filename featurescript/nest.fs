@@ -89,6 +89,10 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
             isInteger(e.exportedH, NEST_INT);
             annotation { "Name" : "Area", "UIHint" : UIHint.ALWAYS_HIDDEN }
             isInteger(e.exportedArea, NEST_INT);
+            // Exported as the part lies in its Part Studio. An export made before Nest did this (turned to its box of least
+            // area) is missing it, and its layout must be made again.
+            annotation { "Name" : "As drawn", "Default" : false, "UIHint" : UIHint.ALWAYS_HIDDEN }
+            e.exportedAsDrawn is boolean;
         }
 
         // The stored layout.
@@ -128,7 +132,9 @@ export const nest = defineFeature(function(context is Context, id is Id, definit
         }
     }
     {
-        const parts = nestParts(context, definition, false);
+        // The External tab sends parts as they lie, like Sheet layout: the layout tool packs outlines and turns them itself.
+        // The box of least area is only for Nest's own box packer.
+        const parts = nestParts(context, definition, definition.runner == NestRunner.EXTERNAL);
         if (definition.runner == NestRunner.EXTERNAL)
         {
             if (definition.forTool == "" && size(definition.exported) > 0 && definition.layout == "")
