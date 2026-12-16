@@ -23,8 +23,8 @@ One Feature Studio per file, each a tab of the same name in Nest's document, imp
 Uploading: leaves first (`nestCommon.fs`, `nestRects.fs`, ...), putting each new microversion into the import lines of
 the files that import it, then those.
 
-Released: the document's version "V24" (2026-12-10) holds these files exactly (holes near a curved side included):
-https://cad.onshape.com/documents/c45956bd159c37926df1355b/v/7f27235ec38971792cdf279d
+Released: the document's version "V31" (2026-12-17) holds these files exactly (the Link to nest.spunwave.com):
+https://cad.onshape.com/documents/c45956bd159c37926df1355b/v/8e4fb6c30ba01633b0fac869
 
 Icon and hover picture: `doc/icon.svg` (20 x 20, grey only, as Onshape shows feature icons) and
 `doc/description.png` (Onshape shrinks it to about 300 px), uploaded into Nest's document. `nest.fs` imports them by
